@@ -181,3 +181,23 @@ func TestConsoleReportsATamperedLog(t *testing.T) {
 		t.Fatalf("detail %q does not name the failure", got.Verify.Detail)
 	}
 }
+
+// With --config the console reads a live store, and needs no signing key to do it.
+func TestConsoleFollowsALiveStore(t *testing.T) {
+	dir, cfgPath := initChain(t)
+	cfg := loadCfg(t, cfgPath)
+	appendDecisions(t, cfg, 2)
+	if err := os.Remove(cfg.Path(cfg.ReceiptKey)); err != nil {
+		t.Fatal(err)
+	}
+	c := &console{token: "test-token", storePath: cfg.Path(cfg.Store), keysPath: filepath.Join(dir, "keys.json"),
+		anchorPath: cfg.Path(cfg.Anchor), rootPath: cfg.Path(cfg.TLS.CACert), chainID: cfg.ChainID}
+	rec := get(t, c.handler(), "/api/state?token=test-token")
+	var got stateReply
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+		t.Fatalf("%d %s", rec.Code, rec.Body)
+	}
+	if !got.Verify.OK || len(got.Receipts) != 2 {
+		t.Fatalf("state = %+v", got)
+	}
+}

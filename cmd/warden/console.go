@@ -9,11 +9,13 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"flag"
 	"fmt"
 	"io"
 	"net"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -23,9 +25,11 @@ import (
 	"github.com/fkadusei/agent-warden/internal/chain"
 	"github.com/fkadusei/agent-warden/internal/checkpoint"
 	"github.com/fkadusei/agent-warden/internal/composite"
+	"github.com/fkadusei/agent-warden/internal/config"
 	"github.com/fkadusei/agent-warden/internal/keyfile"
 	"github.com/fkadusei/agent-warden/internal/keys"
 	"github.com/fkadusei/agent-warden/internal/receipt"
+	"github.com/fkadusei/agent-warden/internal/store"
 	"github.com/fkadusei/agent-warden/internal/tsa"
 )
 
@@ -39,6 +43,9 @@ type console struct {
 	token string
 	// log, keys, anchor, tokens describe an exported receipt log to read.
 	logPath, keysPath, anchorPath, tsaTokens, tsaRoots, chainID string
+	// storePath, when set, is a running Warden's receipt store, read directly instead
+	// of an exported log.
+	storePath string
 	// rootPath, when set, lets the console follow key rotations: every key after
 	// the first is learned from the log and checked against this root (ADR-0016).
 	rootPath string
@@ -49,6 +56,7 @@ type console struct {
 
 func cmdConsole(ctx context.Context, args []string, _ io.Reader, out io.Writer) error {
 	fs := flags("console", out)
+	cfgPath := fs.String("config", "", "warden.json to follow live: fills in every path and address below that is not given")
 	listen := fs.String("listen", "127.0.0.1:8445", "address to serve on (loopback only)")
 	logPath := fs.String("log", "", "exported receipt log to show (warden export --out ...)")
 	chainID := fs.String("chain", "", "the chain ID the log must belong to")
@@ -65,8 +73,34 @@ func cmdConsole(ctx context.Context, args []string, _ io.Reader, out io.Writer) 
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
-	if *logPath == "" || *chainID == "" || *keysPath == "" {
-		return errors.New("--log, --chain and --keys are required (see `warden export`)")
+	storePath := ""
+	if *cfgPath != "" {
+		cfg, err := config.Load(*cfgPath)
+		if err != nil {
+			return err
+		}
+		given := map[string]bool{}
+		fs.Visit(func(f *flag.Flag) { given[f.Name] = true })
+		fill := func(name string, p *string, v string) {
+			if !given[name] {
+				*p = v
+			}
+		}
+		if !given["log"] {
+			storePath = cfg.Path(cfg.Store)
+		}
+		fill("chain", chainID, cfg.ChainID)
+		fill("keys", keysPath, filepath.Join(cfg.Dir(), "keys.json"))
+		fill("anchor", anchorPath, cfg.Path(cfg.Anchor))
+		fill("root", rootPath, cfg.Path(cfg.TLS.CACert))
+		fill("ca", caPath, cfg.Path(cfg.TLS.CACert))
+		fill("url", approverURL, "https://"+cfg.ApproverListen)
+		if cfg.TSA != nil {
+			fill("tsa-tokens", tsaTokens, cfg.Path(cfg.TSA.Tokens))
+		}
+	}
+	if (*logPath == "" && storePath == "") || *chainID == "" || *keysPath == "" {
+		return errors.New("--config is required, or --log, --chain and --keys (see `warden export`)")
 	}
 	if (*keyPath == "") != (*id == "") {
 		return errors.New("--key and --id go together")
@@ -75,7 +109,7 @@ func cmdConsole(ctx context.Context, args []string, _ io.Reader, out io.Writer) 
 		return fmt.Errorf("--listen must be a loopback address, got %q", *listen)
 	}
 
-	c := &console{logPath: *logPath, chainID: *chainID, keysPath: *keysPath, anchorPath: *anchorPath,
+	c := &console{logPath: *logPath, storePath: storePath, chainID: *chainID, keysPath: *keysPath, anchorPath: *anchorPath,
 		tsaTokens: *tsaTokens, tsaRoots: *tsaRoots, rootPath: *rootPath, ttl: *ttl}
 	if *keyPath != "" {
 		client, err := approverClient(*approverURL, *caPath, *keyPath, *id)
@@ -208,7 +242,7 @@ func (c *console) state(w http.ResponseWriter, r *http.Request) {
 		out.Mode, out.Approver = "approving", c.approver.Approver
 	}
 
-	logData, err := os.ReadFile(c.logPath)
+	logData, err := c.readLog(r.Context())
 	if err != nil {
 		http.Error(w, fmt.Sprintf("cannot read the log: %v", err), http.StatusInternalServerError)
 		return
@@ -258,6 +292,13 @@ func (c *console) state(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	reply(w, out)
+}
+
+func (c *console) readLog(ctx context.Context) ([]byte, error) {
+	if c.storePath != "" {
+		return store.ReadLog(ctx, c.storePath)
+	}
+	return os.ReadFile(c.logPath)
 }
 
 // summarize renders each receipt for the feed. Signatures are verified by the verify

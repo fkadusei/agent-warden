@@ -119,7 +119,8 @@ list to be cached; assert calls are refused and the refusal is receipted.
 own request, or an old approval is replayed for a different action.
 **Mitigation.** Approval-gated calls execute only against an approval receipt that
 names the exact call digest, a distinct approver identity, and an expiry. Approvals
-are single-use.
+are single-use, and spent even when the outcome could not be recorded, so one approval
+never acts twice.
 **Test.** Execute without approval; self-approve; reuse an approval for a different
 amount — all refused.
 

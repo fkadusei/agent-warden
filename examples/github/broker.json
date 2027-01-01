@@ -1,0 +1,6 @@
+{
+  "v": 1,
+  "bindings": [
+    {"server": "github", "tool": "*", "inject": "env", "name": "GITHUB_PERSONAL_ACCESS_TOKEN", "prefix": "", "secret": "env:WARDEN_SECRET_GITHUB"}
+  ]
+}

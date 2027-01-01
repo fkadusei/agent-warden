@@ -462,13 +462,15 @@ func (g *Gateway) Resume(ctx context.Context, credential []byte, decisionSeq int
 
 	resp, err := g.execute(ctx, p, &Response{DecisionSeq: decisionSeq, Rule: p.decision.Decision.Rule})
 
+	// The approval is spent whatever happened. An error here means the outcome could
+	// not be receipted, and the tool may already have run: running it again would act
+	// twice on one approval (W6).
 	g.mu.Lock()
 	defer g.mu.Unlock()
+	delete(g.pending, decisionSeq)
 	if err != nil {
-		p.running = false
 		return nil, err
 	}
-	delete(g.pending, decisionSeq)
 	return resp, nil
 }
 
@@ -497,6 +499,8 @@ func (g *Gateway) execute(ctx context.Context, p *pending, resp *Response) (*Res
 		fail("tool manifest changed or unavailable before execution")
 	default:
 		res, err := g.cfg.Upstream.Call(ctx, p.server, p.tool, p.args, creds)
+		// The tool may have acted: record that even if the agent has disconnected.
+		ctx = context.WithoutCancel(ctx)
 		switch {
 		case err != nil:
 			fail("tool server error")
@@ -545,6 +549,7 @@ func (g *Gateway) execute(ctx context.Context, p *pending, resp *Response) (*Res
 		}
 	}
 
+	ctx = context.WithoutCancel(ctx)
 	actor, call := *p.decision.Actor, *p.decision.Call
 	r := &receipt.Receipt{
 		V: receipt.Version, Domain: receipt.Domain, Type: receipt.TypeResult,

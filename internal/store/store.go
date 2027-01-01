@@ -6,6 +6,7 @@
 package store
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"errors"
@@ -307,9 +308,29 @@ func (s *Store) Kid() string {
 	return s.kid
 }
 
+// ReadLog returns the log stored at path, as Export writes it, without the signing key
+// and without being able to change it. It works while Warden is running.
+func ReadLog(ctx context.Context, path string) ([]byte, error) {
+	if path == "" || strings.ContainsAny(path, "?#") {
+		return nil, fmt.Errorf("store: unsupported path %q", path)
+	}
+	db, err := sql.Open("sqlite", "file:"+path+"?mode=ro&_busy_timeout=5000")
+	if err != nil {
+		return nil, fmt.Errorf("store: %w", err)
+	}
+	defer db.Close()
+	var buf bytes.Buffer
+	if err := export(ctx, db, &buf); err != nil {
+		return nil, err
+	}
+	return buf.Bytes(), nil
+}
+
 // Export writes the log, one line per receipt, in order.
-func (s *Store) Export(ctx context.Context, w io.Writer) error {
-	rows, err := s.db.QueryContext(ctx, "SELECT line FROM receipts ORDER BY seq")
+func (s *Store) Export(ctx context.Context, w io.Writer) error { return export(ctx, s.db, w) }
+
+func export(ctx context.Context, db *sql.DB, w io.Writer) error {
+	rows, err := db.QueryContext(ctx, "SELECT line FROM receipts ORDER BY seq")
 	if err != nil {
 		return fmt.Errorf("store: %w", err)
 	}

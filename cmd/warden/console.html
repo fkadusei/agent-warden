@@ -54,6 +54,15 @@
   button.reject { border-color: var(--red-line); background: var(--red-soft); color: var(--red); }
   button:disabled { opacity: .5; cursor: default; }
   .args { background: var(--code-bg); padding: 6px 10px; border-radius: 6px; margin-top: 4px; white-space: pre-wrap; word-break: break-word; }
+  .held { padding: 14px 0; border-top: 1px solid var(--line); display: grid; gap: 6px; }
+  .held:first-child { border-top: 0; padding-top: 2px; }
+  .held .tool { font-size: 15px; font-weight: 600; }
+  .held .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 6px; }
+  #receipts { overflow-x: auto; }
+  .fields { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 2px 14px; margin: 8px 0; }
+  .fields dt { color: var(--muted); }
+  .fields dd { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+  summary { cursor: pointer; font-size: 13px; }
   .empty { color: var(--muted); padding: 10px 2px; }
   .err { color: var(--red); }
 </style>
@@ -81,7 +90,10 @@
 </main>
 <script>
   const token = new URLSearchParams(location.search).get("token") || "";
-  const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  // Characters that do not print could hide or reorder what is being approved, so they
+  // are shown as escapes.
+  const visible = (s) => s.replace(/[\p{C}\u2028\u2029]/gu, (c) => (c === "\n" || c === "\t" ? c : `\\u{${c.codePointAt(0).toString(16)}}`));
+  const esc = (s) => visible(String(s ?? "")).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const tagFor = (outcome) => {
     const o = String(outcome || "");
     if (o.startsWith("allow") || o === "ok" || o.startsWith("approved")) return "ok";
@@ -112,7 +124,25 @@
       `<span class="${v.ok ? "muted" : "err"}">${esc(v.detail)}</span> ${extra}`;
   }
 
+  // The arguments, one per line, with text as it will read. The exact JSON stays one
+  // click away.
+  function renderArgs(json) {
+    const exact = `<div class="args mono">${esc(json)}</div>`;
+    let args;
+    try { args = JSON.parse(json); } catch { return exact; }
+    if (args === null || typeof args !== "object" || Array.isArray(args)) return exact;
+    return `<dl class="fields">` + Object.entries(args).map(([k, v]) =>
+      `<dt class="mono">${esc(k)}</dt><dd>${esc(typeof v === "string" ? v : JSON.stringify(v))}</dd>`).join("") +
+      `</dl><details><summary class="muted">Exact JSON</summary>${exact}</details>`;
+  }
+
+  // Redrawing only on a change keeps buttons still under the pointer, and an opened
+  // "Exact JSON" open.
+  let drawn = "";
   function renderPending(list, mode, err) {
+    const now = JSON.stringify([list, mode, err]);
+    if (now === drawn) return;
+    drawn = now;
     const el = document.getElementById("pending");
     if (err) { el.innerHTML = `<div class="err">${esc(err)}</div>`; return; }
     if (mode === "read-only") {
@@ -120,28 +150,27 @@
       return;
     }
     if (!list || !list.length) { el.innerHTML = `<div class="empty">Nothing is waiting.</div>`; return; }
-    el.innerHTML = `<table><thead><tr><th>#</th><th>Call</th><th>Who</th><th>Why it is held</th><th></th></tr></thead><tbody>` +
-      list.map((p) => `
-        <tr>
-          <td class="mono">${p.seq}</td>
-          <td><code>${esc(p.tool)}</code><div class="args mono">${esc(p.args)}</div>
-            <div class="muted" style="margin-top:4px">${p.verified
-              ? "arguments verified against the decision receipt"
-              : '<span class="err">arguments do NOT match the receipt — do not approve</span>'}</div></td>
-          <td>${esc(p.agent)}<div class="muted">for ${esc(p.for)}</div><div class="muted mono">${esc(p.task)}</div></td>
-          <td>${p.rule ? `<span class="tag hold">${esc(p.rule)}</span>` : ""}
-            ${(p.taint || []).map((t) => `<span class="tag info">${esc(t)}</span>`).join(" ")}
-            <div class="muted" style="margin-top:4px">${esc(p.state)}</div></td>
-          <td style="white-space:nowrap">
-            <button class="approve" data-seq="${p.seq}" data-reject="0" ${p.verified ? "" : "disabled"}>Approve</button>
-            <button class="reject" data-seq="${p.seq}" data-reject="1">Reject</button>
-          </td>
-        </tr>`).join("") + `</tbody></table>`;
+    el.innerHTML = list.map((p) => `
+      <article class="held">
+        <div><code class="tool">${esc(p.tool)}</code> <span class="muted">decision #${p.seq}</span></div>
+        ${renderArgs(p.args)}
+        <div class="muted">${p.verified
+          ? "These arguments match the signed decision receipt."
+          : '<span class="err">These arguments do NOT match the receipt. Do not approve.</span>'}</div>
+        <div class="muted">Asked by ${esc(p.agent)} for ${esc(p.for)}, task ${esc(p.task)}</div>
+        <div class="muted">Held by rule <span class="tag hold">${esc(p.rule)}</span>
+          ${(p.taint || []).length ? "The task has read: " + p.taint.map((t) => `<span class="tag info">${esc(t)}</span>`).join(" ") : ""}</div>
+        <div class="actions">${p.state !== "waiting"
+          ? `<strong>${esc(p.state)}</strong> <span class="muted">${p.state.startsWith("approved") ? "The agent can run it once, until the approval expires." : "It will not run."}</span>`
+          : `<button class="approve" data-seq="${p.seq}" data-reject="0" ${p.verified ? "" : "disabled"}>Approve</button>
+             <button class="reject" data-seq="${p.seq}" data-reject="1">Reject</button>`}</div>
+      </article>`).join("");
 
     el.querySelectorAll("button").forEach((b) => b.addEventListener("click", async () => {
       el.querySelectorAll("button").forEach((x) => (x.disabled = true));
       try {
         await api("/api/approve", { method: "POST", body: JSON.stringify({ seq: Number(b.dataset.seq), reject: b.dataset.reject === "1" }) });
+        drawn = "";
         await refresh();
       } catch (e) {
         el.insertAdjacentHTML("afterbegin", `<div class="err">${esc(e.message)}</div>`);
@@ -153,16 +182,16 @@
   function renderReceipts(list) {
     const el = document.getElementById("receipts");
     if (!list || !list.length) { el.innerHTML = `<div class="empty">No receipts in this log yet.</div>`; return; }
-    el.innerHTML = `<table><thead><tr><th>#</th><th>When</th><th>Type</th><th>Call</th><th>Outcome</th><th>Labels</th></tr></thead><tbody>` +
+    el.innerHTML = `<table><thead><tr><th>#</th><th>Outcome</th><th>Call</th><th>Type</th><th>Labels</th><th>When</th></tr></thead><tbody>` +
       list.map((r) => `
         <tr>
           <td class="mono">${r.seq}</td>
-          <td class="mono muted">${esc(r.ts)}</td>
-          <td>${esc(r.type)}</td>
-          <td><code>${esc(r.tool || "")}</code><div class="muted">${esc(r.actor || "")}</div></td>
           <td>${r.outcome ? `<span class="tag ${tagFor(r.outcome)}">${esc(r.outcome)}</span>` : ""}
             ${r.rule ? `<div class="muted mono">${esc(r.rule)}</div>` : ""}</td>
+          <td><code>${esc(r.tool || "")}</code><div class="muted">${esc(r.actor || "")}</div></td>
+          <td>${esc(r.type)}</td>
           <td>${(r.taint || []).map((t) => `<span class="tag info">${esc(t)}</span>`).join(" ")}</td>
+          <td class="mono muted">${esc(r.ts)}</td>
         </tr>`).join("") + `</tbody></table>`;
   }
 

@@ -78,16 +78,21 @@ replays a scenario's calls with no model at all.
 
 ## Watch it in a browser
 
+While Warden is running, in another terminal:
+
 ```sh
-go run ./cmd/warden export --out warden-local/live.jsonl
-go run ./cmd/warden console --log warden-local/live.jsonl --chain CHAIN_ID \
-  --keys warden-local/keys.json --anchor warden-local/data/anchor.jsonl \
+go run ./cmd/warden console --config warden-local/warden.json \
   --key warden-local/bob.key --id bob@tenant-a        # omit both to stay read-only
 ```
 
-A local page showing what Warden decided, what is waiting for a person, and whether the
-log still verifies — approve or reject a held call with a button instead of a command.
-Export works while `serve` is running, so refreshing the view costs one command.
+Open the link it prints. The page follows the running Warden: what it decided, what is
+waiting for a person, and whether the log still verifies. Approve or reject a held call
+with a button. Each call is shown as it will read, with any character that does not print
+spelled out, and the exact JSON is one click away.
+
+The console reads the receipt store without being able to change it and never loads the
+receipt-signing key. To view an exported log instead, for example on another machine,
+pass `--log`, `--chain` and `--keys`.
 
 It is an operator tool, not a service (ADR-0015): it binds to loopback, the printed link
 carries a one-off token that every API call requires, and it can only approve when you
@@ -178,7 +183,7 @@ real provider**.
 ## Connect a real tool server
 
 Warden works with any MCP tool server that takes its credential from an environment
-variable or from a header on each call. This example gives an agent read access to the
+variable or from a header on each call. This example lets an agent triage the
 issues of one GitHub repository (ADR-0018). Use a test repository.
 
 **1. Get GitHub's server.** Download v2.4.2 for your platform from
@@ -193,9 +198,16 @@ gh attestation verify github-mcp-server_Darwin_arm64.tar.gz -R github/github-mcp
 **2. Create a token** on GitHub: fine-grained, for that repository only, with Issues as
 its only added permission.
 
-**3. Set Warden up** with `go run ./cmd/warden init --dir warden-github`, then edit three
-files in `warden-github/`. In `warden.json`, replace `servers`, `roles` and `taint`, and
-remove `tool_taint`:
+**3. Set Warden up** and copy in the example's policy and credential reference:
+
+```sh
+go run ./cmd/warden init --dir warden-github
+cp examples/github/policy.cedar examples/github/broker.json warden-github/
+```
+
+In `warden-github/policy.cedar`, replace `YOUR-NAME` and `YOUR-TEST-REPO`. In
+`warden-github/warden.json`, replace `servers`, `roles` and `taint`, and remove
+`tool_taint`:
 
 ```json
 "roles": { "alice@tenant-a": ["triage"] },
@@ -203,37 +215,29 @@ remove `tool_taint`:
 "servers": [
   { "name": "github",
     "command": ["/full/path/to/github-mcp-server", "stdio", "--toolsets", "",
-                "--tools", "list_issues,issue_read"] }
+                "--tools", "list_issues,issue_read,add_issue_comment,issue_write"] }
 ]
 ```
 
-`broker.json` names where the token comes from. It never holds the token:
+The policy decides:
 
-```json
-{ "v": 1, "bindings": [
-  { "server": "github", "tool": "*", "inject": "env",
-    "name": "GITHUB_PERSONAL_ACCESS_TOKEN", "prefix": "", "secret": "env:WARDEN_SECRET_GITHUB" } ] }
-```
+| Call | Decision |
+|---|---|
+| List or read issues | Allowed |
+| Comment, or open a new issue | Held for a person, every time |
+| Edit, close or reopen an issue | Denied, even with approval |
+| Anything in another repository | Denied |
 
-`policy.cedar` allows reading one repository and nothing else:
-
-```
-@id("github_read")
-permit (principal in Role::"triage", action in [Action::"call", Action::"call_unattended"], resource in Server::"github")
-when {
-  (resource == Tool::"github/list_issues" || resource == Tool::"github/issue_read") &&
-  context.args.owner == "YOUR-NAME" && context.args.repo == "YOUR-TEST-REPO"
-};
-```
+`broker.json` names where the token comes from. It never holds the token.
 
 **4. Review and pin the tools.** Listing them needs no real token. `--details` prints each
-full definition, and `--tool` pins only the ones you name:
+full definition. To pin only some of them, name them with `--tool`:
 
 ```sh
 export WARDEN_SECRET_GITHUB=unused
 go run ./cmd/warden pin --config warden-github/warden.json --details
 go run ./cmd/warden pin --config warden-github/warden.json \
-  --tool github/list_issues,github/issue_read --write
+  --tool github/list_issues,github/issue_read,github/add_issue_comment,github/issue_write --write
 ```
 
 **5. Start Warden** after adding an approver as above. In zsh, this asks for the token
@@ -244,6 +248,7 @@ without showing it or saving it in your history:
   go run ./cmd/warden serve --config warden-github/warden.json)
 ```
 
-Then issue a task credential and call `github.list_issues` or `github.issue_read` as the
-agent, as in [Run Warden locally](#run-warden-locally). A call naming any other repository
-is denied. If GitHub's server stops, restart Warden.
+Then issue a task credential and call the tools as the agent, as in
+[Run Warden locally](#run-warden-locally), and answer held calls in the
+[console](#watch-it-in-a-browser). Comments appear under the account that owns the token.
+If GitHub's server stops, restart Warden.
