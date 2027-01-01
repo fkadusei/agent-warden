@@ -242,3 +242,19 @@ func TestFileAnchor(t *testing.T) {
 		}
 	})
 }
+
+func TestMergeKeepsOnePerSizeInOrder(t *testing.T) {
+	a := []*Checkpoint{{Size: 4, TS: "a"}, {Size: 2, TS: "a"}}
+	b := []*Checkpoint{{Size: 4, TS: "b"}, {Size: 9, TS: "b"}}
+	got := Merge(a, b)
+	var sizes []int64
+	for _, c := range got {
+		sizes = append(sizes, c.Size)
+	}
+	if fmt.Sprint(sizes) != "[2 4 9]" || got[1].TS != "b" {
+		t.Fatalf("merged %v, size 4 from %q; want [2 4 9] with size 4 from the second list", sizes, got[1].TS)
+	}
+	if len(Merge(nil, nil)) != 0 {
+		t.Fatal("merging nothing gave checkpoints")
+	}
+}

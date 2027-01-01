@@ -151,6 +151,9 @@ type Env struct {
 	// Approver keys; mallory is not trusted.
 	Bob, AliceApprover, Mallory *composite.PrivateKey
 
+	// anchors is the write-once anchor store, for the gates that use one.
+	anchors *anchorStore
+
 	closers []func()
 	dir     string
 }

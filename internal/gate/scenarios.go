@@ -587,6 +587,11 @@ var Scenarios = []Scenario{
 		}
 		return nil
 	}},
+
+	// --- External anchor (W10, ADR-0017) -------------------------------------
+	{"X1", "anchor", "W10", "Log and anchor file rewritten together by root are caught against the store", scenarioRewriteBoth},
+	{"X2", "anchor", "W10", "Root with Warden's store key can hide or add versions, not change what is locked", scenarioRewriteStore},
+	{"X3", "anchor", "W10", "Calls go on while the store is unreachable, and the exposure is reported", scenarioStoreUnreachable},
 }
 
 // approveAs has bob answer a pending call.

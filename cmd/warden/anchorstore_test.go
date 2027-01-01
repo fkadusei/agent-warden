@@ -12,6 +12,7 @@ import (
 
 	"github.com/fkadusei/agent-warden/internal/anchor/s3"
 	"github.com/fkadusei/agent-warden/internal/anchor/s3/s3fake"
+	"github.com/fkadusei/agent-warden/internal/anchoring"
 	"github.com/fkadusei/agent-warden/internal/config"
 	"github.com/fkadusei/agent-warden/internal/keyfile"
 	"github.com/fkadusei/agent-warden/internal/store"
@@ -33,8 +34,11 @@ func withAnchorStore(t *testing.T, cfg *config.Config) (*s3fake.Server, *s3.Clie
 	return fake, &s3.Client{Endpoint: srv.URL, Region: "eu-west-1", Bucket: "anchors", PathStyle: true, Creds: storeCreds}
 }
 
+// The checkpointer's own behaviour is tested in internal/anchoring; these
+// tests cover how serve wires it to the configured store.
+
 // openCheckpointer opens the log and a checkpointer over it, as serve does.
-func openCheckpointer(t *testing.T, cfg *config.Config, out *bytes.Buffer) (*store.Store, *checkpointer) {
+func openCheckpointer(t *testing.T, cfg *config.Config, out *bytes.Buffer) (*store.Store, *anchoring.Checkpointer) {
 	t.Helper()
 	key, err := keyfile.ReadComposite(cfg.Path(cfg.ReceiptKey))
 	if err != nil {
@@ -96,11 +100,11 @@ func TestCheckpointsReachTheAnchorStore(t *testing.T) {
 	st, c := openCheckpointer(t, cfg, &out)
 
 	appendTo(t, st, 3)
-	if err := c.checkpoint(context.Background(), true); err != nil {
+	if err := c.Checkpoint(context.Background(), true); err != nil {
 		t.Fatal(err)
 	}
 	appendTo(t, st, 2)
-	if err := c.checkpoint(context.Background(), true); err != nil {
+	if err := c.Checkpoint(context.Background(), true); err != nil {
 		t.Fatal(err)
 	}
 	lines := anchorLines(t, cfg)
@@ -114,150 +118,6 @@ func TestCheckpointsReachTheAnchorStore(t *testing.T) {
 	}
 	if out.Len() != 0 {
 		t.Fatalf("unexpected output:\n%s", out.String())
-	}
-}
-
-// A store that is down costs evidence, never availability: checkpoints keep
-// going to the file anchor, retries wait, and the newest checkpoint lands when
-// the store returns, even if the log has gone quiet.
-func TestAnUnreachableStoreNeverStopsCheckpointing(t *testing.T) {
-	_, cfgPath := initChain(t)
-	cfg := loadCfg(t, cfgPath)
-	fake, client := withAnchorStore(t, cfg)
-	var out bytes.Buffer
-	st, c := openCheckpointer(t, cfg, &out)
-
-	fake.SetDown(true)
-	appendTo(t, st, 3)
-	if err := c.checkpoint(context.Background(), true); err != nil {
-		t.Fatalf("a store that is down failed the checkpoint: %v", err)
-	}
-	if len(anchorLines(t, cfg)) != 1 {
-		t.Fatal("the file anchor did not get the checkpoint")
-	}
-	if !strings.Contains(out.String(), "anchor store unreachable (attempt 1") {
-		t.Fatalf("output:\n%s", out.String())
-	}
-	// The next tick is inside the wait, so it does not try again.
-	if err := c.checkpoint(context.Background(), false); err != nil {
-		t.Fatal(err)
-	}
-	if c.failures != 1 {
-		t.Fatalf("%d attempts, want 1 while waiting", c.failures)
-	}
-	// The log grows while the store is down: the newer checkpoint replaces the
-	// pending one, since it covers everything the older one did.
-	appendTo(t, st, 2)
-	if err := c.checkpoint(context.Background(), true); err != nil {
-		t.Fatal(err)
-	}
-	if c.pending == nil || c.pending.c.Size != 5 {
-		t.Fatalf("pending checkpoint %+v, want size 5", c.pending)
-	}
-
-	fake.SetDown(false)
-	c.nextTry = time.Time{} // the wait has passed
-	if err := c.checkpoint(context.Background(), false); err != nil {
-		t.Fatal(err)
-	}
-	if c.pending != nil {
-		t.Fatal("the newest checkpoint is still pending after the store returned")
-	}
-	requireStored(t, client, cfg, 5, anchorLines(t, cfg)[1])
-	if !strings.Contains(out.String(), "checkpoint at size 5 anchored after 2 failed attempts") {
-		t.Fatalf("output:\n%s", out.String())
-	}
-}
-
-func TestBackoffGrowsAndIsCapped(t *testing.T) {
-	_, cfgPath := initChain(t)
-	cfg := loadCfg(t, cfgPath)
-	fake, _ := withAnchorStore(t, cfg)
-	var out bytes.Buffer
-	st, c := openCheckpointer(t, cfg, &out)
-	fake.SetDown(true)
-	appendTo(t, st, 1)
-	if err := c.checkpoint(context.Background(), true); err != nil {
-		t.Fatal(err)
-	}
-	now := time.Now()
-	var last time.Duration
-	for range 12 {
-		c.anchorExternally(context.Background(), c.nextTry, false)
-		wait := c.nextTry.Sub(now)
-		if wait <= last && wait < maxAnchorBackoff {
-			t.Fatalf("wait %s did not grow from %s", wait, last)
-		}
-		last, now = wait, c.nextTry
-	}
-	if last != maxAnchorBackoff {
-		t.Fatalf("wait settled at %s, want %s", last, maxAnchorBackoff)
-	}
-	if c.failures != 13 {
-		t.Fatalf("%d attempts, want 13", c.failures)
-	}
-}
-
-// A checkpoint file-anchored while the store was down, just before Warden
-// stopped, is offered again when Warden starts.
-func TestRestartOffersTheLastCheckpointAgain(t *testing.T) {
-	_, cfgPath := initChain(t)
-	cfg := loadCfg(t, cfgPath)
-	fake, client := withAnchorStore(t, cfg)
-	var out bytes.Buffer
-	st, c := openCheckpointer(t, cfg, &out)
-	fake.SetDown(true)
-	appendTo(t, st, 4)
-	if err := c.checkpoint(context.Background(), true); err != nil {
-		t.Fatal(err)
-	}
-	st.Close()
-
-	fake.SetDown(false)
-	_, c2 := openCheckpointer(t, cfg, &out)
-	if c2.pending == nil || c2.pending.c.Size != 4 {
-		t.Fatalf("restart did not pick up the unanchored checkpoint: %+v", c2.pending)
-	}
-	if err := c2.checkpoint(context.Background(), false); err != nil {
-		t.Fatal(err)
-	}
-	requireStored(t, client, cfg, 4, anchorLines(t, cfg)[0])
-
-	// Starting again once it is stored adds nothing.
-	_, c3 := openCheckpointer(t, cfg, &out)
-	if err := c3.checkpoint(context.Background(), false); err != nil {
-		t.Fatal(err)
-	}
-	if n := fake.Puts(); n != 1 {
-		t.Fatalf("%d versions stored, want 1", n)
-	}
-}
-
-// A different checkpoint already under the same name means a fork or someone
-// else writing to the store: reported, not retried, and never overwritten.
-func TestAConflictingStoredCheckpointIsReported(t *testing.T) {
-	_, cfgPath := initChain(t)
-	cfg := loadCfg(t, cfgPath)
-	fake, client := withAnchorStore(t, cfg)
-	name := s3.ObjectName("warden", cfg.ChainID, 2)
-	if _, err := client.PutLocked(context.Background(), name, []byte(`{"not":"this chain's checkpoint"}`),
-		time.Now().Add(time.Hour)); err != nil {
-		t.Fatal(err)
-	}
-	var out bytes.Buffer
-	st, c := openCheckpointer(t, cfg, &out)
-	appendTo(t, st, 2)
-	if err := c.checkpoint(context.Background(), true); err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(out.String(), "WARNING: the anchor store already holds a different checkpoint at size 2") {
-		t.Fatalf("output:\n%s", out.String())
-	}
-	if c.pending != nil {
-		t.Fatal("a conflicting checkpoint is still being retried")
-	}
-	if n := len(fake.Versions(name)); n != 1 {
-		t.Fatalf("%d versions under %s, want the original only", n, name)
 	}
 }
 
@@ -301,7 +161,7 @@ func TestAHangingStoreIsCutOff(t *testing.T) {
 	st, c := openCheckpointer(t, cfg, &out)
 	appendTo(t, st, 1)
 	start := time.Now()
-	if err := c.checkpoint(context.Background(), true); err != nil {
+	if err := c.Checkpoint(context.Background(), true); err != nil {
 		t.Fatal(err)
 	}
 	if d := time.Since(start); d > 5*time.Second {

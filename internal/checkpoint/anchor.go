@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"sort"
 
 	"github.com/fkadusei/agent-warden/internal/composite"
 	"github.com/fkadusei/agent-warden/internal/receipt"
@@ -93,4 +94,23 @@ func ReadVerified(r io.Reader, chainID string, keys func(kid string) (*composite
 		return nil, fmt.Errorf("checkpoint: anchor: %w", err)
 	}
 	return out, nil
+}
+
+// Merge combines checkpoints read from two anchors, one per size, in size
+// order. Where both hold a size, the caller has already checked they are the
+// same checkpoint; the second list's is kept.
+func Merge(a, b []*Checkpoint) []*Checkpoint {
+	bySize := map[int64]*Checkpoint{}
+	for _, c := range a {
+		bySize[c.Size] = c
+	}
+	for _, c := range b {
+		bySize[c.Size] = c
+	}
+	out := make([]*Checkpoint, 0, len(bySize))
+	for _, c := range bySize {
+		out = append(out, c)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Size < out[j].Size })
+	return out
 }

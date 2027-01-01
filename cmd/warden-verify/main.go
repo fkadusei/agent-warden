@@ -236,7 +236,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	}
 	if store != nil {
 		storeCps, view, err := readStore(sf, store, *chainID, resolve, fileLines)
-		if errors.Is(err, errStoreUnreadable) {
+		if errors.Is(err, s3.ErrUnreadable) {
 			return usageErr("%v", err)
 		}
 		if err != nil {
@@ -249,7 +249,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 				anchored = append(anchored, labelled{a.Object, a.Line})
 			}
 		}
-		cps = merge(cps, storeCps)
+		cps = checkpoint.Merge(cps, storeCps)
 	}
 	res.Checkpoints = len(cps)
 
@@ -339,10 +339,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	res.Unanchored = rep.Unanchored
 	res.OpenDecisions = rep.OpenDecisions
 	if res.Store != nil {
-		res.Store.Unanchored = int64(rep.Receipts)
-		if n := len(res.Store.Checkpoints); n > 0 {
-			res.Store.Unanchored -= res.Store.Checkpoints[n-1].Size
-		}
+		res.Store.Unanchored = s3.Unanchored(int64(rep.Receipts), res.Store.Checkpoints)
 	}
 	switch {
 	case len(cps) == 0:
