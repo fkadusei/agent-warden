@@ -29,6 +29,13 @@ environment. It supports no instance roles, SSO or web identity.
 and RFC 3161 tokens are still local files. Losing a token loses extra evidence; hiding a
 revocation helps a key thief, so the root's holder should publish revocations separately.
 
+**Tool servers that authenticate the connection.** Warden adds header credentials to tool
+calls only, so it cannot connect to a server that wants them from the start, such as
+GitHub's hosted MCP server (ADR-0018). Locally run servers work.
+
+**Restarting a tool server.** If a locally run tool server stops, its calls are refused
+until Warden itself is restarted.
+
 ## Deliberately shallow
 
 **Output inspection.** `internal/inspect` looks for planted instructions, hidden text,

@@ -304,8 +304,18 @@ func (b *Broker) resolve(ref string) ([]byte, error) {
 // weak to rely on anyway.
 const minScrubLen = 8
 
-// Scrub replaces every credential value that appears in data, raw or in standard
-// or URL-safe base64, and reports whether any was found. It is a last line of
+// inJSON is v as Go's encoder writes it inside a JSON string, which is how a value
+// holding quotes, backslashes, or <, > and & appears in a JSON result.
+func inJSON(v []byte) []byte {
+	b, err := json.Marshal(string(v))
+	if err != nil {
+		return v
+	}
+	return b[1 : len(b)-1]
+}
+
+// Scrub replaces every credential value that appears in data, raw, as written in
+// JSON, or in standard or URL-safe base64, and reports whether any was found. It is a last line of
 // defense against a tool echoing its credentials back to the agent, not a
 // guarantee: transformed or partial leaks are not detected.
 func Scrub(data []byte, creds []Credential) ([]byte, bool) {
@@ -322,6 +332,7 @@ func Scrub(data []byte, creds []Credential) ([]byte, bool) {
 			[]byte(base64.RawStdEncoding.EncodeToString(v)),
 			[]byte(base64.URLEncoding.EncodeToString(v)),
 			[]byte(base64.RawURLEncoding.EncodeToString(v)),
+			inJSON(v),
 		} {
 			if bytes.Contains(out, form) {
 				out = bytes.ReplaceAll(out, form, []byte("[REDACTED:credential]"))

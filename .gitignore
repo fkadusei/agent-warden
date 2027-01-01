@@ -18,6 +18,8 @@
 
 # Default `warden init` directory: private keys, receipt store, and secrets
 /warden-local/
+# The same for the GitHub sandbox setup in docs/usage.md
+/warden-github/
 
 # Agent corpus runs (transcripts, receipt logs, public keys)
 /agent-runs/

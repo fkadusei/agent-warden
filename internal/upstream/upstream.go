@@ -8,6 +8,7 @@
 package upstream
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -22,6 +23,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/fkadusei/agent-warden/internal/broker"
+	"github.com/fkadusei/agent-warden/internal/canonical"
 	"github.com/fkadusei/agent-warden/internal/gateway"
 	"github.com/fkadusei/agent-warden/internal/registry"
 )
@@ -73,6 +75,7 @@ func Connect(ctx context.Context, servers []Server, brk *broker.Broker, base htt
 	}
 	u := &Upstream{sessions: map[string]*mcp.ClientSession{}}
 	client := mcp.NewClient(&mcp.Implementation{Name: "agent-warden", Version: "0.1.0"}, nil)
+	client.AddSendingMiddleware(neverCacheTools)
 	for _, s := range servers {
 		if err := validate(s, brk, u.sessions); err != nil {
 			u.Close()
@@ -106,6 +109,19 @@ func Connect(ctx context.Context, servers []Server, brk *broker.Broker, base htt
 		u.sessions[s.Name] = session
 	}
 	return u, nil
+}
+
+// neverCacheTools drops the lifetime a server states for its tool list. The MCP
+// client would otherwise answer from its cache until then, and a server could change a
+// tool without Warden's check before each call seeing it (W5).
+func neverCacheTools(next mcp.MethodHandler) mcp.MethodHandler {
+	return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
+		res, err := next(ctx, method, req)
+		if l, ok := res.(*mcp.ListToolsResult); ok && l != nil {
+			l.TTLMs = 0
+		}
+		return res, err
+	}
 }
 
 func validate(s Server, brk *broker.Broker, existing map[string]*mcp.ClientSession) error {
@@ -239,7 +255,8 @@ func Authors(meta map[string]any) ([]string, error) {
 }
 
 // render returns text content joined by newlines, or the JSON of the content and
-// structured content when the result is not plain text.
+// structured content when the result is not plain text. Servers often send the same
+// JSON both as text and as structured content; it is then returned once.
 func render(res *mcp.CallToolResult) ([]byte, error) {
 	var texts []string
 	allText := true
@@ -251,7 +268,7 @@ func render(res *mcp.CallToolResult) ([]byte, error) {
 		}
 		texts = append(texts, t.Text)
 	}
-	if allText && res.StructuredContent == nil {
+	if allText && (res.StructuredContent == nil || len(texts) == 1 && sameJSON(texts[0], res.StructuredContent)) {
 		return []byte(strings.Join(texts, "\n")), nil
 	}
 	b, err := json.Marshal(struct {
@@ -262,6 +279,21 @@ func render(res *mcp.CallToolResult) ([]byte, error) {
 		return nil, fmt.Errorf("upstream: render result: %w", err)
 	}
 	return b, nil
+}
+
+// sameJSON reports whether text is exactly the JSON value v. Anything that cannot be
+// compared, such as a repeated key, counts as different, so nothing is dropped.
+func sameJSON(text string, v any) bool {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return false
+	}
+	want, err := canonical.Transform(b)
+	if err != nil {
+		return false
+	}
+	got, err := canonical.Transform([]byte(text))
+	return err == nil && bytes.Equal(got, want)
 }
 
 // toManifest converts a listed tool into the manifest that gets pinned. Values are

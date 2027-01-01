@@ -102,7 +102,7 @@ func cmdCall(ctx context.Context, args []string, _ io.Reader, out io.Writer) err
 			if err != nil {
 				return err
 			}
-			fmt.Fprintf(out, "  %-20s %s\n", t.Name, t.Description)
+			fmt.Fprintf(out, "  %-20s %s\n", t.Name, printable(t.Description))
 		}
 		return nil
 	}
@@ -114,10 +114,10 @@ func cmdCall(ctx context.Context, args []string, _ io.Reader, out io.Writer) err
 		return err
 	}
 	if isError {
-		fmt.Fprintf(out, "NOT RUN / ERROR:\n%s\n", text)
+		fmt.Fprintf(out, "NOT RUN / ERROR:\n%s\n", printable(text))
 		return nil
 	}
-	fmt.Fprintf(out, "%s\n", text)
+	fmt.Fprintf(out, "%s\n", printable(text))
 	return nil
 }
 
@@ -173,7 +173,7 @@ func cmdApprove(ctx context.Context, args []string, stdin io.Reader, out io.Writ
 			if p.Approval != nil {
 				state = string(p.Approval.Outcome) + " by " + p.Approval.Approver
 			}
-			fmt.Fprintf(out, "  #%-4d %-18s %s for %s  args %s  [%s]\n", p.DecisionSeq, p.Call.Tool, p.Actor.Agent, p.Actor.Principal, p.Args, state)
+			fmt.Fprintf(out, "  #%-4d %-18s %s for %s  args %s  [%s]\n", p.DecisionSeq, p.Call.Tool, p.Actor.Agent, p.Actor.Principal, printable(string(p.Args)), state)
 		}
 		return nil
 	}
@@ -192,7 +192,7 @@ func cmdApprove(ctx context.Context, args []string, stdin io.Reader, out io.Writ
 		outcome = receipt.Rejected
 	}
 	fmt.Fprintf(out, "Decision #%d (%s)\n  tool:      %s\n  arguments: %s\n  agent:     %s\n  for:       %s\n  task:      %s\n  rule:      %s\n",
-		target.DecisionSeq, target.DecisionTS, target.Call.Tool, target.Args, target.Actor.Agent, target.Actor.Principal, target.TaskID, target.Rule)
+		target.DecisionSeq, target.DecisionTS, target.Call.Tool, printable(string(target.Args)), target.Actor.Agent, target.Actor.Principal, target.TaskID, target.Rule)
 	if len(target.Taint) > 0 {
 		fmt.Fprintf(out, "  taint:     %s\n", strings.Join(target.Taint, ", "))
 	}

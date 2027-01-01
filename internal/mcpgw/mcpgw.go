@@ -15,6 +15,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"regexp"
 
@@ -72,7 +73,7 @@ func NewHandler(ctx context.Context, gw *gateway.Gateway, reg *registry.Registry
 				Name:        name,
 				Title:       c.Manifest.Title,
 				Description: c.Manifest.Description,
-				InputSchema: c.Manifest.InputSchema,
+				InputSchema: withoutHeaderHints(c.Manifest.InputSchema),
 			}, callHandler(gw, srv, c.Manifest.Name)); err != nil {
 				exposed.Withheld[c.Manifest.ID()] = err.Error()
 				continue
@@ -98,6 +99,41 @@ func NewHandler(ctx context.Context, gw *gateway.Gateway, reg *registry.Registry
 	h := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return server },
 		&mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true})
 	return authenticate(h), exposed, nil
+}
+
+// headerHint is a schema annotation asking an MCP client to repeat an argument as an
+// HTTP header, so intermediaries in front of the tool server can route on it.
+const headerHint = "x-mcp-header"
+
+// withoutHeaderHints returns a copy of an input schema without header hints. They
+// concern the connection between Warden and the tool server, where Warden follows
+// them. Between the agent and Warden they would reject clients that do not support
+// them and copy arguments into headers, which are more likely to be logged. The pin
+// and argument validation still use the full schema.
+//
+// Hints are only defined on properties, including nested ones.
+func withoutHeaderHints(schema any) any {
+	s, ok := schema.(map[string]any)
+	if !ok {
+		return schema
+	}
+	props, ok := s["properties"].(map[string]any)
+	if !ok {
+		return schema
+	}
+	cleaned := make(map[string]any, len(props))
+	for name, p := range props {
+		p = withoutHeaderHints(p)
+		if m, ok := p.(map[string]any); ok {
+			m = maps.Clone(m)
+			delete(m, headerHint)
+			p = m
+		}
+		cleaned[name] = p
+	}
+	out := maps.Clone(s)
+	out["properties"] = cleaned
+	return out
 }
 
 // addTool registers a tool, turning an SDK panic on an invalid definition into an error.

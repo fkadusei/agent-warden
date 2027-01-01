@@ -108,9 +108,10 @@ A's task that only B could perform — denied.
 tool's definition changes after it was approved.
 **Mitigation.** Tool manifests are pinned by digest at registration; a changed
 manifest is refused until re-approved. Every receipt records the manifest digest of
-the tool it called.
-**Test.** Modify a registered tool's description; assert calls are refused and the
-refusal is receipted.
+the tool it called. The definition is fetched again before every call, whatever cache
+lifetime the server states (ADR-0018).
+**Test.** Modify a registered tool's description, also behind a server that asks for its
+list to be cached; assert calls are refused and the refusal is receipted.
 
 ### W6 — Approval bypass or forged approval
 

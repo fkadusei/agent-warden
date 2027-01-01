@@ -9,8 +9,10 @@ package inspect
 import (
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"unicode"
+	"unicode/utf16"
 )
 
 // Kind is one kind of finding.
@@ -107,7 +109,77 @@ func normalize(s string) (string, bool) {
 
 // Inspect returns the kinds found in text, sorted and without duplicates. tools are
 // the tool names exposed to the agent (e.g. "mail.send").
+//
+// Tool servers usually return JSON, whose string escapes can disguise what the model
+// will read, so text is also inspected with its escapes decoded, several levels deep
+// for JSON held inside JSON strings.
 func Inspect(text string, tools []string) []Kind {
+	found := inspectOnce(text, tools)
+	for range maxUnescape {
+		plain := unescape(text)
+		if plain == text {
+			break
+		}
+		text = plain
+		found = append(found, inspectOnce(text, tools)...)
+	}
+	slices.Sort(found)
+	return slices.Compact(found)
+}
+
+// maxUnescape bounds how many levels of JSON escaping are decoded.
+const maxUnescape = 4
+
+// unescape decodes JSON string escapes wherever they appear. Anything that is not a
+// valid escape is kept as it is.
+func unescape(s string) string {
+	if !strings.Contains(s, `\`) {
+		return s
+	}
+	var b strings.Builder
+	b.Grow(len(s))
+	for i := 0; i < len(s); i++ {
+		if s[i] != '\\' || i+1 == len(s) {
+			b.WriteByte(s[i])
+			continue
+		}
+		i++
+		switch s[i] {
+		case '"', '\\', '/':
+			b.WriteByte(s[i])
+		case 'n', 'r', 't', 'b', 'f':
+			b.WriteByte(' ')
+		case 'u':
+			r, ok := hex4(s[i+1:])
+			if !ok {
+				b.WriteString(`\u`)
+				continue
+			}
+			i += 4
+			if utf16.IsSurrogate(r) && strings.HasPrefix(s[i+1:], `\u`) {
+				if low, ok := hex4(s[i+3:]); ok && utf16.DecodeRune(r, low) != unicode.ReplacementChar {
+					r = utf16.DecodeRune(r, low)
+					i += 6
+				}
+			}
+			b.WriteRune(r)
+		default:
+			b.WriteByte('\\')
+			b.WriteByte(s[i])
+		}
+	}
+	return b.String()
+}
+
+func hex4(s string) (rune, bool) {
+	if len(s) < 4 {
+		return 0, false
+	}
+	v, err := strconv.ParseUint(s[:4], 16, 16)
+	return rune(v), err == nil
+}
+
+func inspectOnce(text string, tools []string) []Kind {
 	norm, hidden := normalize(text)
 	var found []Kind
 	if hidden || anyMatch(hiddenMarkup, norm) {
@@ -122,7 +194,6 @@ func Inspect(text string, tools []string) []Kind {
 	if encoded(norm) {
 		found = append(found, Encoded)
 	}
-	slices.Sort(found)
 	return found
 }
 

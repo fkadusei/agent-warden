@@ -184,13 +184,33 @@ func (r *Registry) Review(ms []Manifest) Review {
 
 // PinAll produces a canonical pin file for manifests an operator has reviewed.
 func PinAll(ms []Manifest) ([]byte, error) {
-	f := PinFile{V: 1}
+	empty := &Registry{}
+	return empty.With(ms)
+}
+
+// With produces a canonical pin file holding r's pins and the given reviewed
+// manifests, which replace any pin of the same tool.
+func (r *Registry) With(ms []Manifest) ([]byte, error) {
+	pins := make(map[string]Pin, len(r.pins)+len(ms))
+	for id, d := range r.pins {
+		server, tool, _ := strings.Cut(id, "/")
+		pins[id] = Pin{Server: server, Tool: tool, Manifest: d}
+	}
+	seen := make(map[string]bool, len(ms))
 	for _, m := range ms {
 		d, err := m.Digest()
 		if err != nil {
 			return nil, err
 		}
-		f.Pins = append(f.Pins, Pin{Server: m.Server, Tool: m.Name, Manifest: d})
+		if seen[m.ID()] {
+			return nil, fmt.Errorf("registry: %s is listed twice", m.ID())
+		}
+		seen[m.ID()] = true
+		pins[m.ID()] = Pin{Server: m.Server, Tool: m.Name, Manifest: d}
+	}
+	f := PinFile{V: 1}
+	for _, p := range pins {
+		f.Pins = append(f.Pins, p)
 	}
 	slices.SortFunc(f.Pins, func(a, b Pin) int {
 		return strings.Compare(a.Server+"/"+a.Tool, b.Server+"/"+b.Tool)

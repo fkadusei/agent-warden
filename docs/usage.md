@@ -8,6 +8,7 @@ with `go run ./cmd/warden-demo`.
 - [Watch it in a browser](#watch-it-in-a-browser)
 - [Verify a receipt log](#verify-a-receipt-log)
 - [Anchor checkpoints off the host](#anchor-checkpoints-off-the-host)
+- [Connect a real tool server](#connect-a-real-tool-server)
 
 ## Run Warden locally
 
@@ -173,3 +174,76 @@ checkpoint. A store that breaks a rule exits `1`; one that cannot be read exits 
 
 This has been tested against an in-process stand-in for the S3 API, **not yet against a
 real provider**.
+
+## Connect a real tool server
+
+Warden works with any MCP tool server that takes its credential from an environment
+variable or from a header on each call. This example gives an agent read access to the
+issues of one GitHub repository (ADR-0018). Use a test repository.
+
+**1. Get GitHub's server.** Download v2.4.2 for your platform from
+[its releases](https://github.com/github/github-mcp-server/releases/tag/v2.4.2), and check
+it before unpacking:
+
+```sh
+shasum -a 256 -c --ignore-missing github-mcp-server_2.4.2_checksums.txt
+gh attestation verify github-mcp-server_Darwin_arm64.tar.gz -R github/github-mcp-server
+```
+
+**2. Create a token** on GitHub: fine-grained, for that repository only, with Issues as
+its only added permission.
+
+**3. Set Warden up** with `go run ./cmd/warden init --dir warden-github`, then edit three
+files in `warden-github/`. In `warden.json`, replace `servers`, `roles` and `taint`, and
+remove `tool_taint`:
+
+```json
+"roles": { "alice@tenant-a": ["triage"] },
+"taint": { "github": "external" },
+"servers": [
+  { "name": "github",
+    "command": ["/full/path/to/github-mcp-server", "stdio", "--toolsets", "",
+                "--tools", "list_issues,issue_read"] }
+]
+```
+
+`broker.json` names where the token comes from. It never holds the token:
+
+```json
+{ "v": 1, "bindings": [
+  { "server": "github", "tool": "*", "inject": "env",
+    "name": "GITHUB_PERSONAL_ACCESS_TOKEN", "prefix": "", "secret": "env:WARDEN_SECRET_GITHUB" } ] }
+```
+
+`policy.cedar` allows reading one repository and nothing else:
+
+```
+@id("github_read")
+permit (principal in Role::"triage", action in [Action::"call", Action::"call_unattended"], resource in Server::"github")
+when {
+  (resource == Tool::"github/list_issues" || resource == Tool::"github/issue_read") &&
+  context.args.owner == "YOUR-NAME" && context.args.repo == "YOUR-TEST-REPO"
+};
+```
+
+**4. Review and pin the tools.** Listing them needs no real token. `--details` prints each
+full definition, and `--tool` pins only the ones you name:
+
+```sh
+export WARDEN_SECRET_GITHUB=unused
+go run ./cmd/warden pin --config warden-github/warden.json --details
+go run ./cmd/warden pin --config warden-github/warden.json \
+  --tool github/list_issues,github/issue_read --write
+```
+
+**5. Start Warden** after adding an approver as above. In zsh, this asks for the token
+without showing it or saving it in your history:
+
+```sh
+(read -rs "WARDEN_SECRET_GITHUB?GitHub token: " && export WARDEN_SECRET_GITHUB &&
+  go run ./cmd/warden serve --config warden-github/warden.json)
+```
+
+Then issue a task credential and call `github.list_issues` or `github.issue_read` as the
+agent, as in [Run Warden locally](#run-warden-locally). A call naming any other repository
+is denied. If GitHub's server stops, restart Warden.

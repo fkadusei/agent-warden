@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/fkadusei/agent-warden/internal/broker"
 	"github.com/fkadusei/agent-warden/internal/composite"
@@ -179,10 +180,28 @@ func upstreamServers(cfg *config.Config) ([]upstream.Server, []string) {
 	return servers, names
 }
 
+// printable makes text written by a tool server safe to show a reviewer: characters
+// that do not print, such as terminal escapes and direction overrides that could hide
+// or reorder text, are shown as escapes. Line breaks and tabs are kept.
+func printable(s string) string {
+	var b strings.Builder
+	for _, r := range s {
+		switch {
+		case r == '\n' || r == '\t' || unicode.IsPrint(r):
+			b.WriteRune(r)
+		default:
+			fmt.Fprintf(&b, "\\u{%x}", r)
+		}
+	}
+	return b.String()
+}
+
 func cmdPin(ctx context.Context, args []string, _ io.Reader, out io.Writer) error {
 	fs := flags("pin", out)
 	cfgPath := configFlag(fs)
-	write := fs.Bool("write", false, "write every listed tool to the pins file (after you have reviewed the list)")
+	write := fs.Bool("write", false, "write the listed tools to the pins file (after you have reviewed them)")
+	only := fs.String("tool", "", "comma-separated server/tool names: list and pin only these, keeping every other pin as it is")
+	details := fs.Bool("details", false, "also print each tool's full definition, which is what gets pinned")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -202,21 +221,41 @@ func cmdPin(ctx context.Context, args []string, _ io.Reader, out io.Writer) erro
 	defer up.Close()
 
 	var existing *registry.Registry
-	if data, err := os.ReadFile(cfg.Path(cfg.Pins)); err == nil {
+	switch data, err := os.ReadFile(cfg.Path(cfg.Pins)); {
+	case err == nil:
 		if existing, err = registry.Load(data); err != nil {
 			return err
 		}
+	case !errors.Is(err, os.ErrNotExist):
+		return err
+	}
+	wanted := map[string]bool{}
+	for _, id := range splitList(*only) {
+		wanted[id] = true
+	}
+	if *only != "" && len(wanted) == 0 {
+		return errors.New("--tool names no tool")
 	}
 	var all []registry.Manifest
+	found := map[string]bool{}
 	for _, name := range names {
 		ms, err := up.Tools(ctx, name)
 		if err != nil {
 			return err
 		}
 		for _, m := range ms {
+			if *only != "" {
+				if !wanted[m.ID()] {
+					continue
+				}
+				found[m.ID()] = true
+			}
 			d, err := m.Digest()
 			if err != nil {
-				fmt.Fprintf(out, "  %-24s INVALID: %v\n", m.ID(), err)
+				fmt.Fprintf(out, "  %-24s INVALID: %s\n", printable(m.ID()), printable(err.Error()))
+				if *only != "" {
+					return fmt.Errorf("%s cannot be pinned", printable(m.ID()))
+				}
 				continue
 			}
 			status := "new"
@@ -228,15 +267,32 @@ func cmdPin(ctx context.Context, args []string, _ io.Reader, out io.Writer) erro
 					status = "CHANGED since pinned"
 				}
 			}
-			fmt.Fprintf(out, "  %-24s %s  %s\n      %s\n", m.ID(), d, status, m.Description)
+			fmt.Fprintf(out, "  %-24s %s  %s\n      %s\n", printable(m.ID()), d, status, printable(m.Description))
+			if *details {
+				def, err := json.MarshalIndent(m, "      ", "  ")
+				if err != nil {
+					return err
+				}
+				fmt.Fprintf(out, "      %s\n", printable(string(def)))
+			}
 			all = append(all, m)
+		}
+	}
+	for id := range wanted {
+		if !found[id] {
+			return fmt.Errorf("no configured server offers %q (names are server/tool)", id)
 		}
 	}
 	if !*write {
 		fmt.Fprintln(out, "\nReview the tools above, then run again with --write to pin them.")
 		return nil
 	}
-	data, err := registry.PinAll(all)
+	var data []byte
+	if *only != "" && existing != nil {
+		data, err = existing.With(all)
+	} else {
+		data, err = registry.PinAll(all)
+	}
 	if err != nil {
 		return err
 	}

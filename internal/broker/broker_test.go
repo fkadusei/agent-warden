@@ -241,3 +241,15 @@ func TestLoadRejects(t *testing.T) {
 		}
 	})
 }
+
+func TestScrubFindsACredentialWrittenInJSON(t *testing.T) {
+	const secret = `p&ss<w>"ord\1`
+	b, err := json.Marshal(map[string]string{"echo": secret})
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, found := Scrub(b, []Credential{{Value: Secret{v: []byte(secret)}}})
+	if !found || string(out) != `{"echo":"[REDACTED:credential]"}` {
+		t.Fatalf("Scrub() = %s, %v", out, found)
+	}
+}

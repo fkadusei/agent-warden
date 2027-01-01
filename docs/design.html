@@ -118,6 +118,7 @@
   <a href="#adr15">ADR-0015 Console</a>
   <a href="#adr16">ADR-0016 Key rotation</a>
   <a href="#adr17">ADR-0017 Object store anchor</a>
+  <a href="#adr18">ADR-0018 Real tool servers</a>
 </nav>
 
 <main>
@@ -654,6 +655,13 @@ agent ◄──result (tagged)───┘</code></pre>
   <p><strong>Context.</strong> The only anchor was a file on Warden's own host, so an operator with root could rewrite the log and its anchor together. S3 Object Lock in compliance mode makes an object version undeletable until its retention ends, but it locks versions, not names: a new version or a delete marker can hide a locked checkpoint from a plain read.</p>
   <p><strong>Decision.</strong> Anchor to any S3-compatible store with Object Lock in compliance mode, alongside the file anchor. Each object holds exactly the signed checkpoint line, named by chain and size, written with an explicit lock and a conditional PUT, best effort and retried until it lands. <code>warden-verify</code> reads the store itself, lists every version and delete marker, and requires every version locked in compliance mode, one set of bytes per name, and a checkpoint time no later than the store's own. The S3 client and SigV4 are written in Warden, in <code>internal/anchor/s3</code>, rather than adding the AWS SDK.</p>
   <p><strong>Consequences.</strong> Rewriting the log and its anchor together is caught. The operator can still stop anchoring, which the verifier reports as a growing gap, and can point an auditor at the wrong bucket, so the auditor must learn the bucket independently. The provider is trusted to honour the lock. Only static access keys are supported, and tests use an in-process fake store, so compatibility with real providers is checked separately.</p>
+</div>
+
+<div class="adr" id="adr18">
+  <h3>ADR-0018 — Reaching a real tool server, starting with GitHub's <span class="pill g">Accepted</span></h3>
+  <p><strong>Context.</strong> Every tool behind Warden had been written for Warden. GitHub's own MCP server broke three assumptions: its schemas ask clients to repeat arguments as HTTP headers, the newest protocol lets a server set how long its tool list is cached, and results are JSON whose escapes hid markup from the inspector.</p>
+  <p><strong>Decision.</strong> Run GitHub's server locally at a fixed, verified version, limited to the tools needed. Header hints are not passed on to agents. Warden never caches a tool list. The inspector also reads text with its JSON escapes decoded, and text from servers and agents is shown to people with unprintable characters escaped.</p>
+  <p><strong>Consequences.</strong> No signed format changes and existing pins stay valid. The token sits in the tool server's environment while it runs. A tool server that stops needs a Warden restart, and servers that authenticate the connection itself are still unsupported.</p>
 </div>
 
 <div class="box warn">
