@@ -157,18 +157,30 @@ of: a flipped byte, an inserted receipt, a deleted receipt, a swapped pair.
 off, or that someone holding the key rewrote the whole log and re-signed it, or
 showed different histories to different verifiers.
 **Mitigation.** Warden periodically emits **signed checkpoints** (log size + root
-hash) and sends them **outside its own control** — an external anchor such as a
-witness, a separate write-once store, or an RFC 3161 timestamping authority. A
-verifier compares the log against the latest anchored checkpoint. With `tsa.url`
+hash) and a verifier compares the log against every anchored one. They always go to an
+anchor file. That file alone does not stop an operator with root, who can rewrite it
+along with the log. With `anchor_store` configured (ADR-0017), each checkpoint also goes
+to an S3-compatible store under Object Lock in compliance mode, where a stored version
+cannot be changed or deleted until its retention ends. Object Lock protects versions, not
+names, so `warden-verify` reads the store itself and looks at every version: an unlocked
+version or two different ones under a name fails, and a delete marker hides nothing. With `tsa.url`
 configured (ADR-0014), each anchored checkpoint is also stamped by an authority that
 is not Warden, over the exact anchored bytes; `warden-verify --tsa-tokens --tsa-roots`
 checks those tokens, so a Warden that backdates its own clock is caught.
 **Test.** Truncate the log after an anchored checkpoint; rewrite and re-sign the
 whole log with the real key — `warden-verify` fails both against the anchored
-checkpoint.
+checkpoint. Gates X1–X3: root rewrites the log and the anchor file to match, which passes
+against the file and fails against the store; root also uses Warden's store key and cannot
+hide or replace a stored checkpoint; and while the store is unreachable calls continue and
+the uncovered receipts are counted.
 **Residual risk.** Receipts written after the last anchored checkpoint can be
 truncated undetectably. The checkpoint interval is the exposure window, and it is
-a stated, tunable parameter.
+a stated, tunable parameter; an outage of the store widens it. Without `anchor_store`, an
+operator with root can rewrite everything. With it, they can still stop anchoring (the
+report shows the gap), name a different bucket to an auditor (who must learn it from
+someone else), or close the cloud account. The provider is trusted to honour the lock.
+Different histories shown to verifiers who read different places would need a witness to
+catch, and there is none.
 
 ### W11 — Signing key compromise
 

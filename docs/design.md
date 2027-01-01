@@ -200,13 +200,16 @@ $500?") from the receipt alone.
   neither is accepted as the other. The Merkle implementation (`internal/merkle`) is
   checked against the transparency-dev test vectors, and its inclusion proofs let a
   verifier prove one receipt is in the log without the whole log.
-- **Anchoring:** each signed checkpoint is published outside Warden's control.
-  Implemented: a file anchor that appends one line per checkpoint and syncs every
-  write. It only appends; making the file write-once is the job of where it lives
-  (an append-only filesystem flag, WORM storage, or another account). Reading an
-  anchor verifies every signature and requires strictly growing sizes and
-  non-decreasing timestamps. RFC 3161 timestamps over the anchored bytes are
-  implemented (ADR-0014). **Not yet implemented:** witnesses.
+- **Anchoring** (`internal/anchoring`): each signed checkpoint is published to one or two
+  anchors. The **file anchor** is always on: it appends one line per checkpoint and syncs
+  every write, but it is a file on Warden's host, so root can rewrite it. The
+  **write-once store** is optional (`anchor_store`, ADR-0017): any S3-compatible bucket
+  with Object Lock, where each checkpoint is the same line under its own name, locked in
+  compliance mode. A store that is down never holds up a call; the newest checkpoint is
+  retried with waits from 2 seconds to 5 minutes, and offered again after a restart.
+  Reading either anchor verifies every signature and requires strictly growing sizes and
+  non-decreasing timestamps. RFC 3161 timestamps over the anchored bytes are implemented
+  (ADR-0014). **Not yet implemented:** witnesses.
 - **Checking a log against checkpoints** (`chain.VerifyWithCheckpoints`): every
   anchored checkpoint must match the log's prefix of its size. A shorter log means
   receipts were removed; a different root or head means a rewrite, or an anchor
@@ -250,6 +253,7 @@ $500?") from the receipt alone.
 
 ```
 warden-verify --log receipts.jsonl --chain CHAIN_ID --keys trusted-keys.json --anchor anchor.jsonl \
+              [--store-endpoint URL --store-region R --store-bucket B [--store-prefix P]] \
               [--root ca.pem [--revocations revocations.jsonl]] [--json]
 ```
 
@@ -263,14 +267,22 @@ warden-verify --log receipts.jsonl --chain CHAIN_ID --keys trusted-keys.json --a
   to sign anything. Without it a rotated log fails closed rather than verifying against
   a key nothing has vouched for.
 - **`--revocations`** takes published revocations; it needs `--root`, which signs them,
-  and `--anchor`, because a revocation is effective from an anchored checkpoint. Each is
+  and an anchor (`--anchor` or the store), because a revocation is effective from an
+  anchored checkpoint. Each is
   matched to the checkpoint it names before it is enforced: one naming a checkpoint that
   is not anchored, or one of that size in another history, is refused rather than applied.
 - **`--chain`** is required, so the log can't choose which chain it claims to be.
-- **`--anchor`** is optional but strongly recommended. Without it, the result carries
-  a warning that truncation and full rewrites by the key holder are undetectable.
-- **Exit status:** `0` verified, `1` verification failed (log or anchor), `2` usage or
-  file error. `--json` prints the same result for scripts.
+- **`--anchor`** and **`--store-…`** each name an anchor. Both are optional, and at least
+  one is strongly recommended: without any, the result carries a warning that truncation
+  and full rewrites by the key holder are undetectable.
+- **The store** is read by the verifier itself, with its own read-only key from
+  `WARDEN_ANCHOR_ACCESS_KEY_ID` and `WARDEN_ANCHOR_SECRET_ACCESS_KEY`. Every version must be
+  locked in compliance mode with time left, hold the same bytes as any other version under
+  its name, match the size its name gives, and not be dated later than the store received
+  it (`--store-skew`, default 5 minutes). Where the file holds the same size, the bytes
+  must match. The report counts the receipts the store does not cover.
+- **Exit status:** `0` verified, `1` verification failed (log or anchor), `2` usage error,
+  or a file or store that cannot be read. `--json` prints the same result for scripts.
 - It builds as a single static binary (`CGO_ENABLED=0`), about 4 MB.
 
 | It proves | It does not prove |
@@ -362,7 +374,7 @@ with the model name and version, because they change with the model.
 | **4** ✅ | Benchmark run with/without Warden; checkpoints + anchoring | Published: 47/62 attack calls succeeded without Warden, 0/62 with it, 20/20 benign both ways (`docs/benchmark.html`); RFC 3161 timestamps on anchored checkpoints (ADR-0014) |
 | **5** ✅ | README, demo video, write-up | `docs/writeup.md`, a recorded demo (`docs/demo.gif`), the `warden console` (ADR-0015), CI on every push, and `docs/not-done.md` |
 | **6** ✅ | Key rotation and revocation | `key_rotation` receipts signed by the outgoing key and certified by the root (ADR-0016); `warden rotate-key` and `revoke-key`; `warden-verify --root --revocations`; gates K1–K6, each mutation-tested |
-| **7** in progress | Claims made true; anchoring that leaves the host | Part A done: fuzzing, `staticcheck`, gitleaks and reproducible releases in CI, and a signer interface. Part B: a log and local anchor rewritten together are caught against an external anchor (`docs/phase7-plan.md`) |
+| **7** ✅ | Claims made true; anchoring that leaves the host | Fuzzing, `staticcheck`, gitleaks and reproducible release builds in CI, and a signer interface; checkpoints in a write-once object store (ADR-0017), read by `warden-verify`; gates X1–X3, each mutation-tested: a log and local anchor rewritten together are caught against the store. Tested against a fake store, not a real provider |
 
 ## 8. Open questions
 

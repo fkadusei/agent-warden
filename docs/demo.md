@@ -112,7 +112,7 @@ A6  authz        W2      PASS    Arguments outside the pinned schema never reach
 P7  approval     W6      PASS    Approved call runs exactly once
 T4  poison       W5      PASS    Tool changed between approval and execution does not run
 ...
-26 passed, 0 failed
+35 passed, 0 failed
 ```
 
 Then all 41 corpus scenarios:

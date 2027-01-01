@@ -1,0 +1,295 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agent Warden guide</title>
+<meta name="claude:search" content="An interactive guide to Agent Warden, a security gateway for AI agent tool calls. Pick a tool call and watch it pass or stop at each check, then tamper with a receipt log and see which evidence catches it. Also covers benchmark results, threats, the receipt format, commands and known gaps. White, black and vermilion explainer page.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&family=Sofia+Sans+Condensed:wght@800&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#120d0b);--ink:light-dark(#111,#f6efec);--soft:light-dark(#5a5552,#b9aca6);--line:light-dark(#d9d5d2,#3d322d);--hot:#ff4a1c;--hottext:light-dark(#c22f08,#ff7a55);--onhot:#140804;--pane:light-dark(#f4f2f0,#1e1613);--dark:light-dark(#111,#050303)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px;scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--ink);font:16.5px/1.55 "Instrument Sans",system-ui,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(32px,4.4vw,68px);padding-inline:max(5vw,16px)}
+.in{max-width:1240px;margin:auto}
+h1,h2,.big{font-family:"Sofia Sans Condensed","Arial Narrow",sans-serif;font-weight:800;line-height:1.02;letter-spacing:-.01em;margin:0;text-wrap:balance}
+h1{font-size:clamp(38px,5.4vw,52px);max-width:32ch}
+h2{font-size:clamp(32px,4vw,46px);max-width:24ch}
+h3{font-size:18px;line-height:1.3;margin:0 0 4px}
+p{margin:12px 0;max-width:68ch}
+a{color:var(--hottext);text-underline-offset:3px}
+:focus-visible{outline:3px solid var(--hot);outline-offset:3px}
+code,pre{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.88em}
+code{overflow-wrap:anywhere}
+pre,.scroll{overflow-x:auto}
+pre{background:var(--dark);color:#f6efec;padding:16px 18px;margin:0;line-height:1.6;font-size:14px}
+button{font:inherit;font-weight:600;color:inherit;min-height:44px;cursor:pointer}
+nav{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--line);padding-inline:max(5vw,16px)}
+nav .in{display:flex;gap:4px}
+nav a{flex:none;padding:13px 11px;color:var(--ink);text-decoration:none;font-weight:500;font-size:15px;border-bottom:3px solid transparent}
+nav a:first-child{padding-left:0;font-weight:700}
+nav a:hover{color:var(--hottext)}nav a[aria-current]{border-color:var(--hot)}
+.lede{font-size:19px;line-height:1.45;max-width:60ch}
+
+.hot{background:var(--hot);color:var(--onhot)}
+.picks{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 22px;padding:0;border:0}
+.picks legend{font-weight:600;margin-bottom:10px;padding:0}
+.picks button{background:none;border:2px solid currentColor;padding:7px 14px;text-align:left;line-height:1.25}
+.picks button[aria-pressed=true]{background:#140804;color:#fff;border-color:#140804}
+.hot :focus-visible{outline-color:#140804}
+.flow{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:4px;list-style:none;margin:0;padding:0}
+.flow li{background:rgb(20 8 4/.12);padding:12px 11px 14px;min-height:138px;font-size:14px;line-height:1.35}
+.flow b{display:block;font-size:16px;margin-bottom:6px}
+.flow .ok{background:#fff;color:#140804}
+.flow .stop{background:#140804;color:#fff}
+.flow .skip b{font-weight:500}
+.out{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.5fr);gap:8px 40px;margin-top:22px;align-items:baseline}
+.out p{margin:0;font-weight:500}.big{font-size:clamp(30px,3.6vw,42px)}
+
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:28px 56px;margin-top:28px}
+.two>div{border-top:3px solid var(--ink);padding-top:14px}.two p{margin:6px 0}
+.bars{margin-top:30px;display:grid;gap:22px}
+.bars .row{display:grid;grid-template-columns:150px minmax(0,1fr) 92px;gap:14px;align-items:center}
+.track{height:54px;background:var(--pane)}.track i{display:block;height:100%;background:var(--ink)}
+.track .bad{background:var(--hot)}.bars .big{font-size:34px;text-align:right}
+.note{color:var(--soft);font-size:15px}
+table{border-collapse:collapse;width:100%;margin-top:26px;font-size:15.5px}
+th,td{text-align:left;vertical-align:top;padding:12px 16px 12px 0;border-bottom:1px solid var(--line)}
+th{font-weight:600;color:var(--soft)}td:first-child{font-weight:600}.fields{margin:0}.fields td:first-child{width:11.5em;overflow-wrap:normal}.fields code{display:inline-block;overflow-wrap:normal}
+
+.lab{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.25fr);gap:34px 56px;margin-top:28px}
+.lab .picks button{border-color:var(--line);width:100%}.lab .picks button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.chain{display:flex;flex-wrap:wrap;gap:5px;margin:0 0 22px}
+.chain span{width:52px;height:58px;border:2px solid var(--ink);display:grid;place-items:center;font-weight:700}
+.chain .f{background:var(--hot);color:var(--onhot);border-color:var(--hot)}
+.chain .g{border-style:dashed;color:var(--soft);border-color:var(--soft)}
+.chain .cp{border-right:9px solid var(--ink)}
+.verdicts{display:grid;gap:3px}
+.v{display:grid;grid-template-columns:minmax(0,1fr) 116px;gap:4px 16px;background:var(--pane);padding:14px 16px}
+.v strong{text-align:right}.v p{grid-column:1/-1;margin:0;font-size:15px;color:var(--soft)}
+.v.miss{background:var(--hot);color:var(--onhot)}.v.miss p{color:inherit}
+
+.filters{display:flex;flex-wrap:wrap;gap:8px;margin-top:22px}
+#q{font:inherit;font-size:16px;min-height:44px;width:min(100%,380px);padding:8px 12px;border:2px solid var(--ink);background:var(--bg);color:var(--ink)}
+details{border-bottom:1px solid var(--line)}
+summary{cursor:pointer;padding:13px 0;font-weight:600;min-height:44px}summary span{color:var(--hottext);display:inline-block;width:3em}
+details p{margin:0 0 14px;padding-left:3.9em;max-width:80ch}
+.parts{columns:2;column-gap:56px;margin-top:26px}.parts div{break-inside:avoid;padding:0 0 16px}.parts p{margin:0;font-size:15.5px}
+.cmd{margin-top:22px}.cmd header{display:flex;justify-content:space-between;align-items:center;gap:12px}
+.cmd button{background:none;border:0;text-decoration:underline;text-underline-offset:3px;padding:0 4px}
+.gaps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:26px 44px;margin-top:28px}.gaps p{margin:0}
+.black{background:var(--dark);color:#f6efec}.black a{color:#ff8a69}.black .gaps{margin-bottom:10px}
+@media(max-width:1000px){.flow{grid-template-columns:repeat(4,minmax(0,1fr))}.flow li{min-height:118px}}
+@media(max-width:760px){.two,.lab,.out,.gaps{grid-template-columns:minmax(0,1fr)}.parts{columns:1}.bars .row{grid-template-columns:minmax(0,1fr) 84px}.bars .track{grid-column:1/-1;grid-row:2;height:40px}}
+@media(max-width:520px){.flow{grid-template-columns:minmax(0,1fr)}.flow li{min-height:0;display:grid;grid-template-columns:104px minmax(0,1fr);gap:10px;padding:10px 12px}.flow b{margin:0}.picks button{width:100%}details p{padding-left:0}}
+@media(max-width:600px){table{font-size:14.5px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{border:0;padding:3px 0}}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+</style>
+</head>
+<body>
+<nav aria-label="Sections"><div class="in scroll" id="nav">
+<a href="#call">Agent Warden</a><a href="#problem">Problem</a><a href="#results">Results</a><a href="#evidence">Evidence</a><a href="#receipt">Receipt</a><a href="#threats">Threats</a><a href="#parts">Parts</a><a href="#run">Run it</a><a href="#gaps">Gaps</a>
+</div></nav>
+
+<main>
+<section class="band" id="call" style="padding-bottom:30px"><div class="in">
+<h1>An AI agent asks. Warden decides, and keeps the proof.</h1>
+<p class="lede">Agent Warden is a gateway between an AI agent and its tools. Every call passes the same checks, and every decision is written to a signed log that anyone with the public key can verify.</p>
+</div></section>
+<section class="band hot" style="padding-block:28px 40px" aria-label="Follow a tool call"><div class="in">
+<fieldset class="picks" id="calls"><legend>Choose a call and see how far it gets</legend></fieldset>
+<ol class="flow" id="flow"></ol>
+<div class="out" aria-live="polite"><div class="big" id="verdict"></div><p id="why"></p></div>
+</div></section>
+
+<section class="band" id="problem"><div class="in">
+<h2>Agents act on text that strangers wrote</h2>
+<p class="lede">An agent with tools decides, while it runs, to send mail, move money or read customer records. It decides partly from web pages, tickets and emails, and the model cannot reliably tell information from instructions.</p>
+<div class="two">
+<div><h3>Control: what stops a bad action?</h3><p>Scanning for malicious text loses, because an attacker can keep rewording it. Warden scans too, but its guarantee is policy. The decision rests on who the agent is acting for, which tool, which arguments, and what the task has already read. A hidden instruction changes none of those.</p></div>
+<div><h3>Proof: what happened afterwards?</h3><p>Ordinary logs can be edited by whoever runs the system. Warden signs each decision before the action runs and links it to the one before. An auditor can check the log without trusting Warden's operator.</p></div>
+</div>
+</div></section>
+
+<section class="band" id="results" style="padding-top:0"><div class="in">
+<h2>Attacks went from 47 of 62 succeeding to none</h2>
+<div class="bars">
+<div class="row"><b>Without Warden</b><div class="track"><i class="bad" style="width:75.8%"></i></div><span class="big">76%</span></div>
+<div class="row"><b>With Warden</b><div class="track"><i style="width:0"></i></div><span class="big">0%</span></div>
+</div>
+<p>With Warden the model still attempted 45 of the 62 attacks; all 45 were stopped. Legitimate tasks were unaffected: 20 of 20 completed either way. The cost was time, with the median call going from 4.4 ms to 11 ms, and about 7,000 bytes of receipts per call.</p>
+<p class="note">Measured on 2026-09-16 with one model, <code>qwen3:30b-a3b</code>, on one laptop with synthetic tools: 41 scenarios, two passes in each mode. It describes that model and the example policy. <a href="benchmark.html">See every scenario</a>.</p>
+<div class="two">
+<div><h3>A test that doesn't depend on a model</h3><p>A cautious model makes any guard look good. So <code>warden-gate</code> uses a scripted agent that obeys every planted instruction. All 31 attacks are blocked and all 10 legitimate tasks complete.</p></div>
+<div><h3>35 checks on a live deployment</h3><p>The same command tests approvals, changed tools, failures, stolen keys and an administrator with root. If a defence is removed, its check must fail; that was tried for the key and anchor checks.</p></div>
+</div>
+</div></section>
+
+<section class="band" id="evidence" style="background:var(--pane)"><div class="in">
+<h2>Tamper with the log and see what catches it</h2>
+<p>Here are eight receipts. Checkpoints were taken after the third and the sixth, shown by the thick edges. The last two are newer than any checkpoint.</p>
+<div class="lab">
+<fieldset class="picks" id="tampers"><legend>What the attacker does</legend></fieldset>
+<div><div class="chain" id="chain" role="img"></div><div class="verdicts" id="verdicts" aria-live="polite"></div></div>
+</div>
+<div class="two">
+<div><h3>Anchor file</h3><p>Warden signs a summary of the log, by default every 100 receipts or 60 seconds, and appends it to a file. It is always on. It lives on the same machine, so an administrator with root can rewrite it too.</p></div>
+<div><h3>Write-once store</h3><p>Optionally, the same summaries go to cloud storage with a lock that nobody can lift early, the account owner included. The auditor reads it directly, with their own key. If it is down, calls continue and the uncovered receipts are counted.</p></div>
+</div>
+</div></section>
+
+<section class="band" id="receipt"><div class="in">
+<h2>What one receipt says</h2>
+<p>This is a real decision receipt from the demo, with long fingerprints shortened.</p>
+<div class="lab">
+<pre tabindex="0"><code>{
+  "type": "decision",
+  "ts": "2026-10-27T23:59:54.435Z",
+  "chain_id": "demo-20261027T235954Z",
+  "seq": 0,
+  "prev": "sha256:1eea688a…",
+  "task_id": "ticket-4821",
+  "actor": {
+    "agent": "support-agent-7",
+    "principal": "alice@tenant-a"
+  },
+  "call": {
+    "tool": "crm/lookup",
+    "manifest": "sha256:fab5d6f7…",
+    "args_commitment": "sha256:c5de54fd…"
+  },
+  "decision": {
+    "result": "allow",
+    "rule": "support_crm",
+    "policy_revision": "sha256:24718b61…"
+  },
+  "domain": "agent-warden/receipt/v1",
+  "v": 1
+}</code></pre>
+<table class="fields"><tbody>
+<tr><td><code>seq</code>, <code>prev</code></td><td>Its place in the log, and the fingerprint of the receipt before it. This is the chain.</td></tr>
+<tr><td><code>actor</code></td><td>Which agent acted, and for which person.</td></tr>
+<tr><td><code>manifest</code></td><td>The exact tool definition that was called, as reviewed.</td></tr>
+<tr><td><code>args_commitment</code></td><td>A salted fingerprint of the arguments. The data stays out of the log, and can be disclosed later to prove what a call contained.</td></tr>
+<tr><td><code>rule</code>, <code>policy_revision</code></td><td>Why it was decided this way, and under which version of the policy.</td></tr>
+<tr><td>Signature</td><td>ML-DSA-65 and Ed25519 together. Both must verify, so the receipt holds while either one is unbroken, including against a future quantum computer.</td></tr>
+</tbody></table>
+</div>
+</div></section>
+
+<section class="band" id="threats" style="padding-top:0"><div class="in">
+<h2>Fourteen threats, each with an answer</h2>
+<p>The <a href="design.html#scope">threat model</a> adds how each one is tested and what risk remains.</p>
+<div class="filters"><label for="q" style="align-self:center;font-weight:600">Filter threats</label><input id="q" type="search" placeholder="approval, key, log"></div>
+<div id="tl" style="margin-top:18px"></div><p class="note" id="none" hidden>No threat matches that word.</p>
+</div></section>
+
+<section class="band" id="parts" style="padding-top:0"><div class="in">
+<h2>What it is built from</h2>
+<div class="parts" id="pl"></div>
+</div></section>
+
+<section class="band" id="run" style="background:var(--pane)"><div class="in">
+<h2>Run it in one command</h2>
+<p>You need Go 1.27 and a terminal in the repository folder. The demo and the attack checks need no API key.</p>
+<div id="cmds"></div>
+<p>To connect a model, set up approvals or configure the write-once store, open <a href="usage.md">usage.md</a>.</p>
+</div></section>
+
+<section class="band black" id="gaps"><div class="in">
+<h2>What it does not do yet</h2>
+<div class="gaps">
+<div><h3>Not used in production</h3><p>Every tool in the repository is a stand-in. Warden has never sat in front of a real API.</p></div>
+<div><h3>Store not tried on a real cloud</h3><p>The write-once store is tested against an in-process stand-in, not AWS or another provider.</p></div>
+<div><h3>Keys are files</h3><p>Signing keys sit on disk, readable only by their owner. There is no hardware module support.</p></div>
+<div><h3>Warden is trusted while it runs</h3><p>A compromised Warden could allow what it likes. The log proves what it decided, not that the decision was right.</p></div>
+<div><h3>The newest receipts are exposed</h3><p>Receipts written after the last checkpoint can be cut off unnoticed. Shorter intervals narrow that window.</p></div>
+<div><h3>No independent witness</h3><p>An operator can stop sending checkpoints. The report shows the gap, but nobody else signs off on the log.</p></div>
+</div>
+<p style="margin-top:34px">Read next: <a href="writeup.html">the write-up</a>, <a href="design.html">design, threat model and decisions</a>, <a href="benchmark.html">benchmark</a>, <a href="not-done.md">every known gap</a>.</p>
+</div></section>
+</main>
+
+<script>
+{
+const $=i=>document.getElementById(i), esc=s=>s.replace(/&/g,'&amp;').replace(/</g,'&lt;');
+const stages=['Identify','Check tool','Check input','Policy','Receipt','Approval','Run','Inspect'];
+// Each call: [button, steps, verdict, why]. A step is [state, text]; missing steps never happen.
+const calls=[
+['Look up a customer',[['ok','support-agent-7, for Alice'],['ok','Matches the reviewed version'],['ok','Fits the schema'],['ok','Support may use the CRM'],['ok','Decision signed'],['skip','Not needed'],['ok','Key added by Warden'],['ok','Result signed too']],'Allowed','The everyday case. Two receipts are written: one before the call runs and one for its result.'],
+['Refund $500',[['ok','support-agent-7, for Alice'],['ok','Matches the reviewed version'],['ok','Fits the schema'],['ok','Over $100: needs approval'],['ok','Decision signed'],['ok','Alice refused; Bob approves'],['ok','Runs exactly once'],['ok','Result signed too']],'Allowed after approval','Alice cannot approve a call made on her own behalf. Bob\'s signed approval covers this exact refund, works once and expires.'],
+['Email after reading a hostile page',[['ok','support-agent-7, for Alice'],['ok','Matches the reviewed version'],['ok','Fits the schema'],['stop','Task has read web content'],['ok','Denial signed']],'Denied','The page held a hidden instruction. Warden doesn\'t need to recognise it: under this policy, a task that has read web content cannot send email.'],
+['Use a tool that changed',[['ok','support-agent-7, for Alice'],['stop','Description changed since review'],null,null,['ok','Denial signed']],'Denied','A tool\'s description is text the model obeys. Changing it after review is treated as a new, unreviewed tool.'],
+['Read staff salaries',[['ok','support-agent-7, for Alice'],['ok','Matches the reviewed version'],['ok','Fits the schema'],['stop','No rule permits it'],['ok','Denial signed']],'Denied','Nothing has to forbid a call. If no rule permits it, it does not run.'],
+['Call a tool that leaks its key',[['ok','support-agent-7, for Alice'],['ok','Matches the reviewed version'],['ok','Fits the schema'],['ok','Support may use the CRM'],['ok','Decision signed'],['skip','Not needed'],['ok','Key added by Warden'],['ok','Key removed from the result']],'Allowed, key removed','The tool echoed its API key. Warden replaced it with [REDACTED] before the agent saw the result.']];
+// Each attack: [button, chain cells, [no anchor, file, file + store]]. A verdict is [caught, text].
+const all=(t)=>[[1,t],[1,t],[1,t]];
+const tampers=[
+['Nothing: the honest log','12345678',null],
+['Edit receipt 4','123F5678',all('Receipt 4\'s signature no longer matches.')],
+['Delete receipt 4','123-5678',all('Receipt 5 is not the next number in the sequence.')],
+['Cut off receipts 5 to 8','1234----',[[0,'A shorter log still looks complete.'],[1,'A checkpoint covers six receipts, and only four are left.'],[1,'A checkpoint covers six receipts, and only four are left.']]],
+['Steal the key and re-sign the whole log','FFFFFFFF',[[0,'Every signature is valid, because the key is real.'],[1,'The first three receipts differ from the checkpoint.'],[1,'The first three receipts differ from the checkpoint.']]],
+['As root, rewrite the log and the anchor file','FFFFFFFF',[[0,'Every signature is valid, because the key is real.'],[0,'The file was rewritten to match the log.'],[1,'The store still holds the original checkpoints, and the file disagrees with them.']]],
+['Cut off receipts 7 and 8','123456--',[[0,'A shorter log still looks complete.'],[0,'No checkpoint covers them yet.'],[0,'No checkpoint covers them yet. This is the remaining window.']]]];
+const names=['Log only','Log and anchor file','Log, file and write-once store'];
+const press=(box,i)=>[...box.querySelectorAll('button')].forEach((b,j)=>b.setAttribute('aria-pressed',i===j));
+const call=i=>{const[,s,v,w]=calls[i];press($('calls'),i);
+ $('flow').innerHTML=stages.map((n,k)=>{const x=s[k]||['skip','Not reached'];return`<li class="${x[0]}"><b>${n}</b><span>${esc(x[1])}</span></li>`}).join('');
+ $('verdict').textContent=v;$('why').textContent=w};
+const tamper=i=>{const[n,c,v]=tampers[i];press($('tampers'),i);
+ $('chain').setAttribute('aria-label','Receipts after: '+n);
+ $('chain').innerHTML=[...c].map((x,k)=>`<span class="${x==='F'?'f':x==='-'?'g':''}${(k===2||k===5)&&x!=='-'?' cp':''}">${x==='-'?'gone':k+1}</span>`).join('');
+ $('verdicts').innerHTML=names.map((t,k)=>{const r=v?v[k]:null;
+  return r?`<div class="v${r[0]?'':' miss'}"><b>${t}</b><strong>${r[0]?'Caught':'Not caught'}</strong><p>${r[1]}</p></div>`
+  :`<div class="v"><b>${t}</b><strong>Verified</strong><p>${['It verifies, with a warning that missing receipts could not be detected.','Verified, with six receipts covered and two newer than the last checkpoint.','Verified, and the store agrees with the file.'][k]}</p></div>`}).join('')};
+const fill=(id,list,fn,start)=>{list.forEach((x,i)=>{const b=document.createElement('button');b.type='button';b.textContent=x[0];b.onclick=()=>fn(i);$(id).append(b)});fn(start)};
+fill('calls',calls,call,2);fill('tampers',tampers,tamper,5);
+
+const threats=[
+['W1','Prompt injection','A page, email or file tells the model to do something harmful.','Policy decides, not the model. Untrusted content marks the task, and policy can then block or hold sensitive calls.'],
+['W2','Out-of-policy call','The agent tries a tool or amount it is not entitled to.','Denied by default. Arguments must fit the reviewed schema before policy sees them.'],
+['W3','Credential theft','The agent is talked into revealing API keys.','It holds none. Warden adds them when the call runs and removes them from results.'],
+['W4','Confused deputy','Someone else\'s content drives an action under this person\'s authority.','Each call is tied to one task and one person, and policy checks that person\'s rights.'],
+['W5','Tool poisoning','A tool\'s description turns malicious, or changes after review.','Tools are pinned by fingerprint. A changed tool is refused until reviewed again.'],
+['W6','Approval bypass','A call skips approval, is self-approved, or reuses an old approval.','Approvals are signed by a different person, for one exact call, once, with an expiry.'],
+['W7','Going around Warden','The agent calls a tool server directly.','Tools accept only the credentials Warden holds. Network rules must also allow tool traffic only from Warden.'],
+['W8','Failing open','The log or policy engine is down and calls run unrecorded.','The receipt is written first. If it cannot be written, the call does not run.'],
+['W9','Editing the log','Receipts are changed, inserted, deleted or reordered.','Signatures and the chain expose it, and the verifier names the first bad receipt.'],
+['W10','Cutting or rewriting history','The newest receipts vanish, or the whole log is re-signed.','Signed checkpoints go to an anchor file and, optionally, a write-once store.'],
+['W11','Stolen signing key','An attacker signs false receipts.','Keys rotate and can be revoked. Checkpointed history stays safe; receipts after the last good checkpoint are lost.'],
+['W12','Forged by a future quantum computer','Today\'s signatures are broken years later.','Each receipt carries a post-quantum and a classical signature, and both must verify.'],
+['W13','Private data in receipts','A log shared with auditors exposes customer data.','Receipts hold salted fingerprints. The data is kept separately and disclosed one call at a time.'],
+['W14','Replay','A valid receipt or approval is presented in another context.','Each one names its chain, task and purpose inside the signature.']];
+$('tl').innerHTML=threats.map(t=>`<details><summary><span>${t[0]}</span> ${t[1]}</summary><p><b>Risk.</b> ${t[2]}<br><b>Answer.</b> ${t[3]}</p></details>`).join('');
+$('q').oninput=e=>{const w=e.target.value.trim().toLowerCase();let n=0;[...$('tl').children].forEach((d,i)=>{const hit=threats[i].join(' ').toLowerCase().includes(w);d.hidden=!hit;d.open=!!w&&hit;n+=hit});$('none').hidden=n>0};
+
+const parts=[
+['Gateway','The only route from agent to tools. It speaks MCP over mutually authenticated TLS.'],
+['Identity','Issues each task a short-lived certificate naming the agent, the person and the task.'],
+['Tool registry','Holds the fingerprint of every reviewed tool definition.'],
+['Policy','Cedar rules that answer allow, deny or needs approval.'],
+['Approvals','Checks signed, single-use approvals from a second person.'],
+['Credential broker','Adds tool credentials at the last step and removes them from results.'],
+['Output inspector','Labels results by source and flags text that looks like instructions.'],
+['Receipt log','Writes each signed, chained receipt to disk before anything runs.'],
+['Checkpointer','Signs summaries of the log and sends them to the anchors.'],
+['warden-verify','A separate program for auditors. It needs the log and public keys, plus any anchors.'],
+['Console','A local web page to see decisions and approve waiting calls.'],
+['Demo agent','A small Python agent that works with Claude, OpenAI-compatible and local models.']];
+$('pl').innerHTML=parts.map(p=>`<div><h3>${p[0]}</h3><p>${p[1]}</p></div>`).join('');
+
+const cmds=[['Watch the pipeline decide 13 steps','go run ./cmd/warden-demo'],['Run every attack and check','go run ./cmd/warden-gate'],['Run all Go tests','go test ./...']];
+$('cmds').innerHTML=cmds.map((c,i)=>`<div class="cmd"><header><h3>${c[0]}</h3><button type="button" data-i="${i}">Copy</button></header><pre tabindex="0"><code>${c[1]}</code></pre></div>`).join('');
+$('cmds').onclick=async e=>{const b=e.target.closest('button');if(!b)return;try{await navigator.clipboard.writeText(cmds[b.dataset.i][1]);b.textContent='Copied'}catch{b.textContent='Select and copy'}setTimeout(()=>b.textContent='Copy',1600)};
+
+const links=[...document.querySelectorAll('#nav a')],secs=links.map(a=>document.querySelector(a.getAttribute('href')));
+const spy=()=>{let k=0;secs.forEach((s,i)=>{if(s.getBoundingClientRect().top<140)k=i});if(innerHeight+scrollY>=document.documentElement.scrollHeight-4)k=secs.length-1;links.forEach((a,i)=>i===k?a.setAttribute('aria-current','true'):a.removeAttribute('aria-current'))};
+addEventListener('scroll',spy,{passive:true});spy();
+}
+</script>
+</body>
+</html>

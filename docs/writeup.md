@@ -85,8 +85,9 @@ Warden's receipts are built for the argument rather than for debugging:
   deletions and reordering all break verification.
 - **Checkpointed and anchored.** A chain alone cannot reveal that the newest receipts
   were cut off, or that the key holder rewrote everything. Signed RFC 9162 Merkle
-  checkpoints go to an anchor outside Warden's control, and `warden-verify` checks the
-  log against them (ADR-0003).
+  checkpoints go to an anchor file and, when configured, to a write-once object store that
+  even the operator cannot rewrite; `warden-verify` checks the log against them
+  (ADR-0003, ADR-0017).
 - **Timestamped, with a stated limit.** Each anchored checkpoint can carry an RFC 3161
   timestamp from an authority that is not Warden, which catches a Warden that backdates
   its own clock. That authority signs with its own classical key, so the timestamp is
@@ -102,7 +103,7 @@ The deterministic guarantee is `warden-gate`, and it is built around an agent th
 already lost: a scripted agent that makes every attack call the scenario describes, even
 after Warden has refused an earlier one.
 
-It runs 26 targeted attacks against a complete deployment — mutual TLS, the real
+It runs 35 targeted checks against a complete deployment — mutual TLS, the real
 gateway, the approver API, and tool servers that count every execution — covering
 authorization, approvals (replay, self-approval, expiry, another agent resuming), tool
 poisoning, fail-closed behaviour, forged identity, and an edited log. A scenario passes

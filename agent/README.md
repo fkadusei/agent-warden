@@ -15,7 +15,7 @@ uv run pytest
 
 ## Run it
 
-Start Warden as in the main README ("Run Warden locally"), serving a scenario's
+Start Warden as in [Using Agent Warden](../docs/usage.md#run-warden-locally), serving a scenario's
 planted content with `go run ./cmd/example-tools --scenario deputy-ticket-refund`, and
 issue a task credential. Then, from the repository root:
 

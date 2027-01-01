@@ -16,9 +16,18 @@ signer that never exposes its key. But the only implementation is a key file at 
 hold both halves of the composite key, and ML-DSA support in HSMs still varies by
 vendor: SoftHSM 2.7.0, for one, signs Ed25519 but not ML-DSA.
 
-**An anchor outside the host.** Checkpoints go to `checkpoint.FileAnchor`, a file on the
-same machine. An operator with root can rewrite the log and that file together, and
-nothing here would notice. Phase 7 Part B adds an external anchor.
+**A witness.** The write-once store (ADR-0017) stops an operator rewriting stored
+checkpoints. It does not stop one who quietly stops anchoring, and nothing detects
+different histories shown to auditors who read different places. That needs an independent
+party to countersign checkpoints, and there is none. A deployment that does not configure
+`anchor_store` has only a local file, which root can rewrite along with the log.
+
+**Cloud credentials beyond a static key.** The store client takes an access key from the
+environment. It supports no instance roles, SSO or web identity.
+
+**Revocations and timestamps off the host.** Only checkpoints go to the store. Revocations
+and RFC 3161 tokens are still local files. Losing a token loses extra evidence; hiding a
+revocation helps a key thief, so the root's holder should publish revocations separately.
 
 ## Deliberately shallow
 
@@ -33,6 +42,11 @@ schema (ADR-0013). A tool whose schema is `{"type": "object"}` gets nothing from
 schema quality is part of reviewing a tool before pinning it.
 
 ## Not exercised against the real thing
+
+**The write-once store against a real provider.** Tests and gates use an in-process fake
+that enforces versions, delete markers, retention and request signatures. The signing code
+matches AWS's published examples. Nothing has run against AWS S3, MinIO or any other real
+store, so this proves Warden's side and not a provider's.
 
 **RFC 3161 against a public authority.** The demo, tests, and benchmark run a local
 authority so runs stay offline and reproducible. The URL is configuration, but no public
