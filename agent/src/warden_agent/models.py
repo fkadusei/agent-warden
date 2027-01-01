@@ -256,6 +256,91 @@ class OpenAICompatibleModel:
         return Turn(text, calls, stopped, openai_replay(msg))
 
 
+# --- OpenAI Responses ------------------------------------------------------------------
+
+
+def responses_input(history: Sequence[Message]) -> list[dict[str, Any]]:
+    out: list[dict[str, Any]] = []
+    for m in history:
+        if isinstance(m, UserText):
+            out.append({"role": "user", "content": m.text})
+        elif isinstance(m, Turn) and m.replay:
+            out.extend(m.replay)
+        elif isinstance(m, Turn):
+            if m.text:
+                out.append({"role": "assistant", "content": m.text})
+            out.extend(
+                {
+                    "type": "function_call",
+                    "call_id": c.id,
+                    "name": c.name,
+                    "arguments": json.dumps(c.arguments),
+                }
+                for c in m.tool_calls
+            )
+        else:
+            # There is no error flag on tool results here either.
+            out.extend(
+                {
+                    "type": "function_call_output",
+                    "call_id": r.call_id,
+                    "output": ("ERROR: " if r.is_error else "") + r.text,
+                }
+                for r in m
+            )
+    return out
+
+
+class OpenAIResponsesModel:
+    """OpenAI's own models, whose newer ones reason and use tools together only here.
+    Nothing is stored at OpenAI: each turn sends the whole conversation, with the
+    model's output, including its encrypted reasoning, as it came."""
+
+    adapter = "openai"
+
+    def __init__(self, model: str, *, client: Any) -> None:
+        self.model = model
+        self._client = client
+
+    async def turn(self, system: str, history: Sequence[Message], tools: Sequence[ToolSpec]) -> Turn:
+        resp = await self._client.responses.create(
+            model=self.model,
+            instructions=system,
+            input=responses_input(history),
+            store=False,
+            # Left out, strict may have the service rewrite a tool server's schema.
+            tools=[
+                {
+                    "type": "function",
+                    "name": t.name,
+                    "description": t.description,
+                    "parameters": t.schema,
+                    "strict": False,
+                }
+                for t in tools
+            ],
+        )
+        text: list[str] = []
+        calls: list[ToolCall] = []
+        stopped = None
+        if resp.status != "completed":
+            reason = getattr(resp.incomplete_details, "reason", None) or ""
+            stopped = {"max_output_tokens": "truncated", "content_filter": "refused"}.get(reason, "stopped")
+        for item in resp.output:
+            if item.type == "message":
+                for part in item.content:
+                    if part.type == "refusal":
+                        stopped = "refused"
+                        text.append(part.refusal)
+                    else:
+                        text.append(part.text)
+            elif item.type == "function_call":
+                args, err = parse_arguments(item.arguments)
+                calls.append(ToolCall(item.call_id, item.name, args, err))
+        replay = [i.model_dump(mode="json", by_alias=True, exclude_unset=True) for i in resp.output]
+        return Turn("".join(text), calls, stopped, replay)
+
+
 # --- Scripted replay -----------------------------------------------------------------
 
 

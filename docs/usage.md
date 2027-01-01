@@ -253,4 +253,5 @@ without showing it or saving it in your history:
 Then issue a task credential and call the tools as the agent, as in
 [Run Warden locally](#run-warden-locally), and answer held calls in the
 [console](#watch-it-in-a-browser). Comments appear under the account that owns the token.
-If GitHub's server stops, restart Warden.
+If GitHub's server stops, restart Warden. To put a real agent on it, and an issue that tries
+to take the agent over, see [A real agent on a real repository](github-run.md).

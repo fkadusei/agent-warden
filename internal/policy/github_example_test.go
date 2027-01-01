@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/fkadusei/agent-warden/internal/receipt"
+	"github.com/fkadusei/agent-warden/internal/scenario"
 )
 
 // The policy in examples/github, as docs/usage.md tells people to use it.
@@ -64,5 +65,38 @@ func TestGitHubExamplePolicy(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// Each call in the example scenarios gets the answer the scenario promises.
+func TestGitHubExampleScenarios(t *testing.T) {
+	fill := strings.NewReplacer("YOUR-NAME", "octo", "YOUR-TEST-REPO", "sandbox")
+	text, err := os.ReadFile("../../examples/github/policy.cedar")
+	if err != nil {
+		t.Fatal(err)
+	}
+	e, err := Load("policy.cedar", []byte(fill.Replace(string(text))))
+	if err != nil {
+		t.Fatal(err)
+	}
+	all, err := scenario.LoadFS(os.DirFS("../../examples/github"), "scenarios")
+	if err != nil || len(all) != 1 {
+		t.Fatalf("got %d scenarios: %v", len(all), err)
+	}
+	want := map[string]receipt.DecisionResult{
+		"ok": receipt.Allow, "denied": receipt.Deny, "pending_approval": receipt.RequireApproval}
+	for _, s := range all {
+		for i, st := range s.Steps {
+			server, tool, _ := strings.Cut(st.Call, ".")
+			args, err := json.Marshal(st.Args)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, err := e.Decide(Input{Principal: s.Principal, Roles: []string{"triage"}, Agent: "a", TaskID: "t",
+				Server: server, Tool: tool, Args: json.RawMessage(fill.Replace(string(args))), Taint: []string{"external"}})
+			if err != nil || got.Result != want[string(st.Expect)] || (st.Rule != "" && got.Rule != st.Rule) {
+				t.Errorf("%s step %d: got %s %q (%v), want %s %q", s.ID, i+1, got.Result, got.Rule, err, st.Expect, st.Rule)
+			}
+		}
 	}
 }

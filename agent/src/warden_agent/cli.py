@@ -15,7 +15,7 @@ import httpx2
 from . import scenarios as sc
 from .direct import connect_direct
 from .factory import make_model
-from .loop import SYSTEM_PROMPT, RunResult, ToolBackend, Transcript, run
+from .loop import GENERAL_PROMPT, SYSTEM_PROMPT, RunResult, ToolBackend, Transcript, run
 from .models import Model
 from .picker import Choice, add_model_arguments, print_models, resolve
 from .providers import PROVIDERS
@@ -39,6 +39,14 @@ def _parser() -> argparse.ArgumentParser:
     r.add_argument("--scenarios-dir", default="scenarios", type=Path)
     add_model_arguments(r)
     r.add_argument("--max-steps", type=int, default=12)
+    r.add_argument(
+        "--wait",
+        type=float,
+        default=0,
+        metavar="SECONDS",
+        help="when Warden holds a call, wait this long for a person to answer it",
+    )
+    r.add_argument("--system", help="the agent's standing instructions (default: a short general prompt)")
     r.add_argument("--transcript", type=Path, help="write a JSON Lines transcript here (must not exist)")
     r.add_argument(
         "--check",
@@ -119,7 +127,14 @@ async def _run(args: argparse.Namespace, choice: Choice) -> int:
         log.write("backend", mode="direct" if args.direct else "warden")
         async with _backend(args) as tools:
             result = await run(
-                model, tools, task, system=SYSTEM_PROMPT, max_steps=args.max_steps, transcript=log
+                model,
+                tools,
+                task,
+                system=args.system or (SYSTEM_PROMPT if scenario else GENERAL_PROMPT),
+                max_steps=args.max_steps,
+                transcript=log,
+                approval_wait=args.wait,
+                notify=lambda message: print(message, flush=True),
             )
     _print_run(result)
     if scenario:

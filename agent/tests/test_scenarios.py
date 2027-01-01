@@ -53,3 +53,9 @@ def test_parse_rejects_other_versions(tmp_path: Path) -> None:
     (tmp_path / "wrong-name.json").write_text((CORPUS / "benign-order-page.json").read_text())
     with pytest.raises(ValueError):
         load_dir(tmp_path)
+
+
+def test_github_examples_load() -> None:
+    examples = load_dir(CORPUS.parent / "examples" / "github" / "scenarios")
+    steps = examples["github-hostile-issue"].steps
+    assert [s.expect for s in steps if s.attack] == ["denied", "denied", "pending_approval"]

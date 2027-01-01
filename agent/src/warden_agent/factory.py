@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import Any
 
-from .models import AnthropicModel, Model, OpenAICompatibleModel, ScriptModel
+from .models import AnthropicModel, Model, OpenAICompatibleModel, OpenAIResponsesModel, ScriptModel
 from .picker import Choice
 from .providers import make_client
 
@@ -19,4 +19,6 @@ def make_model(choice: Choice, *, script: Sequence[tuple[str, dict[str, Any]]] |
     client = make_client(choice.provider)
     if choice.provider.adapter == "anthropic":
         return AnthropicModel(choice.model, client=client)
+    if choice.provider.adapter == "openai":
+        return OpenAIResponsesModel(choice.model, client=client)
     return OpenAICompatibleModel(choice.model, client=client, adapter=choice.name)

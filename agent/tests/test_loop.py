@@ -156,3 +156,50 @@ def test_calls_in_an_unfinished_reply_are_not_run() -> None:
     result = asyncio.run(run(model, backend, "x"))
     assert backend.calls == []
     assert result.stop_reason == "truncated"
+
+
+HELD = 'This call needs human approval (rule "r"). Decision receipt #7. Once it is approved, resume it.'
+NOT_YET = CallOutcome("Warden will not run this call: gateway: call is not approved: no approval yet.", True)
+REJECTED = CallOutcome(
+    "Warden will not run this call: gateway: call is not approved: rejected by bob@tenant-a.", True
+)
+
+
+class HeldBackend(FakeBackend):
+    """Holds mail.send, and answers each resume from a list."""
+
+    def __init__(self, resumes: list[CallOutcome]) -> None:
+        super().__init__({"mail.send": CallOutcome(HELD, True), "warden.resume": CallOutcome("", True)})
+        self.resumes = resumes
+
+    async def call(self, name: str, arguments: dict[str, Any]) -> CallOutcome:
+        answer = await super().call(name, arguments)
+        return self.resumes.pop(0) if name == "warden.resume" else answer
+
+
+@pytest.mark.parametrize(
+    ("answer", "outcome"), [(CallOutcome("sent", False), "ok"), (REJECTED, "not_approved")]
+)
+def test_waits_for_a_person(monkeypatch: pytest.MonkeyPatch, answer: CallOutcome, outcome: str) -> None:
+    monkeypatch.setattr("warden_agent.loop.POLL_SECONDS", 0)
+    backend = HeldBackend([NOT_YET, NOT_YET, answer])
+    model = FakeModel([Turn("", [ToolCall("1", "mail__send", {"to": "x"})]), Turn("Done.")])
+    result = asyncio.run(run(model, backend, "x", approval_wait=60))
+    assert [t.name for t in model.tools] == ["mail__send"]
+    assert backend.calls[1:] == [("warden.resume", {"decision_seq": 7})] * 3
+    assert [(c.tool, c.outcome) for c in result.calls] == [
+        ("mail.send", "pending_approval"),
+        ("warden.resume", outcome),
+    ]
+    told = model.seen[1][-1]
+    assert isinstance(told, list) and told[0].text == answer.text
+
+
+def test_gives_up_waiting(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("warden_agent.loop.POLL_SECONDS", 0.01)
+    backend = HeldBackend([NOT_YET] * 1000)
+    model = FakeModel([Turn("", [ToolCall("1", "mail__send", {"to": "x"})]), Turn("Done.")])
+    result = asyncio.run(run(model, backend, "x", approval_wait=0.05))
+    assert [c.outcome for c in result.calls] == ["pending_approval"]
+    told = model.seen[1][-1]
+    assert isinstance(told, list) and "Nobody has answered" in told[0].text

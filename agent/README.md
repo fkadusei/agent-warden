@@ -67,6 +67,10 @@ uv run --project agent warden-agent run --task "..." --base-url https://models.e
   --api-key-env MY_KEY --model NAME                               # any other OpenAI-compatible service
 ```
 
+With `--wait SECONDS`, a call that Warden holds waits that long for a person's answer, and the
+agent continues with the result; without it, the model is told that the call needs approval.
+`--system` replaces the agent's standing instructions.
+
 The model must be able to call tools. A key is sent only to its own service: with
 `--base-url`, no key is sent unless `--api-key-env` names one, and never over plain HTTP to
 another machine. The agent does not start or download local models. The service bills you

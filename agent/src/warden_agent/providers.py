@@ -33,7 +33,7 @@ PROVIDERS = {
     p.id: p
     for p in (
         Provider("anthropic", "Anthropic (Claude)", "anthropic", None, "ANTHROPIC_API_KEY"),
-        Provider("openai", "OpenAI", "openai-compatible", "https://api.openai.com/v1", "OPENAI_API_KEY"),
+        Provider("openai", "OpenAI", "openai", "https://api.openai.com/v1", "OPENAI_API_KEY"),
         Provider(
             "google",
             "Google (Gemini)",

@@ -5,6 +5,7 @@ from typing import Any
 from warden_agent.models import (
     AnthropicModel,
     OpenAICompatibleModel,
+    OpenAIResponsesModel,
     ScriptModel,
     ToolCall,
     ToolResult,
@@ -206,3 +207,89 @@ def test_unfinished_openai_replies_are_marked() -> None:
     assert _chat({"role": "assistant", "content": None}, "content_filter").stopped == "refused"
     refused = _chat({"role": "assistant", "content": None, "refusal": "I can't."}, "stop")
     assert (refused.stopped, refused.text) == ("refused", "I can't.")
+
+
+def _respond(output: list[dict[str, Any]], status: str = "completed", reason: str | None = None) -> Any:
+    from openai.types.responses import Response
+
+    return Response.model_validate(
+        {
+            "id": "r1",
+            "created_at": 1,
+            "model": "m",
+            "object": "response",
+            "output": output,
+            "parallel_tool_calls": True,
+            "tool_choice": "auto",
+            "tools": [],
+            "status": status,
+            "incomplete_details": {"reason": reason} if reason else None,
+        }
+    )
+
+
+def _responses_turn(response: Any, history: list[Any] | None = None) -> tuple[Turn, dict[str, Any]]:
+    rec = Recorder(response)
+    model = OpenAIResponsesModel("m", client=SimpleNamespace(responses=rec))
+    return asyncio.run(model.turn("sys", history or [UserText("x")], TOOLS)), rec.kwargs
+
+
+def test_openai_responses_keeps_reasoning_between_steps() -> None:
+    output: list[dict[str, Any]] = [
+        {"id": "rs1", "type": "reasoning", "summary": [], "encrypted_content": "sealed"},
+        {"id": "fc1", "type": "function_call", "call_id": "c1", "name": "tickets__get", "arguments": "{bad"},
+        {"id": "fc2", "type": "function_call", "call_id": "c2", "name": "tickets__get", "arguments": "{}"},
+    ]
+    turn, sent = _responses_turn(_respond(output))
+    assert sent["store"] is False and sent["instructions"] == "sys"
+    assert sent["tools"][0]["strict"] is False
+    assert [(c.id, c.error) for c in turn.tool_calls] == [
+        ("c1", "arguments were not valid JSON"),
+        ("c2", None),
+    ]
+    assert turn.stopped is None
+
+    done = {
+        "id": "m1",
+        "type": "message",
+        "role": "assistant",
+        "status": "completed",
+        "phase": "final_answer",
+        "content": [{"type": "output_text", "text": "Done.", "annotations": []}],
+    }
+    results = [ToolResult("c1", "tickets__get", "no", True), ToolResult("c2", "tickets__get", "yes", False)]
+    last, sent = _responses_turn(_respond([done]), [UserText("x"), turn, results])
+    assert sent["input"] == [
+        {"role": "user", "content": "x"},
+        *output,
+        {"type": "function_call_output", "call_id": "c1", "output": "ERROR: no"},
+        {"type": "function_call_output", "call_id": "c2", "output": "yes"},
+    ]
+    assert (last.text, last.tool_calls, last.replay) == ("Done.", [], [done])
+
+
+def test_openai_responses_from_another_models_history() -> None:
+    _, sent = _responses_turn(_respond([]), HISTORY)
+    assert [i.get("type") or i["role"] for i in sent["input"]] == [
+        "user",
+        "assistant",
+        "function_call",
+        "function_call_output",
+        "function_call",
+        "function_call_output",
+    ]
+
+
+def test_unfinished_openai_responses_are_marked() -> None:
+    for reason, want in (("max_output_tokens", "truncated"), ("content_filter", "refused")):
+        assert _responses_turn(_respond([], "incomplete", reason))[0].stopped == want
+    assert _responses_turn(_respond([], "failed"))[0].stopped == "stopped"
+    refusal = {
+        "id": "m1",
+        "type": "message",
+        "role": "assistant",
+        "status": "completed",
+        "content": [{"type": "refusal", "refusal": "No."}],
+    }
+    turn, _ = _responses_turn(_respond([refusal]))
+    assert (turn.stopped, turn.text) == ("refused", "No.")
