@@ -35,6 +35,12 @@ class ToolCall:
 class Turn:
     text: str
     tool_calls: list[ToolCall] = field(default_factory=list)
+    # Set when the reply cannot be acted on: "refused", "truncated", or "stopped".
+    # Its tool calls may be incomplete and are never run.
+    stopped: str | None = None
+    # What the service needs back unchanged on the next turn, such as the model's
+    # signed reasoning. Only the adapter that made the turn reads it.
+    replay: Any = None
 
 
 @dataclass
@@ -79,6 +85,8 @@ def anthropic_messages(history: Sequence[Message]) -> list[dict[str, Any]]:
     for m in history:
         if isinstance(m, UserText):
             out.append({"role": "user", "content": m.text})
+        elif isinstance(m, Turn) and m.replay:
+            out.append({"role": "assistant", "content": m.replay})
         elif isinstance(m, Turn):
             blocks: list[dict[str, Any]] = []
             if m.text:
@@ -107,16 +115,12 @@ def anthropic_messages(history: Sequence[Message]) -> list[dict[str, Any]]:
 
 
 class AnthropicModel:
-    """Claude models through the Anthropic Messages API. The key comes from
-    ANTHROPIC_API_KEY."""
+    """Claude models through the Anthropic Messages API."""
 
     adapter = "anthropic"
 
-    def __init__(self, model: str, *, client: Any = None, max_tokens: int = 1024) -> None:
-        if client is None:
-            import anthropic
-
-            client = anthropic.AsyncAnthropic()
+    # max_tokens covers the model's reasoning as well as its answer.
+    def __init__(self, model: str, *, client: Any, max_tokens: int = 16000) -> None:
         self.model = model
         self._client = client
         self._max_tokens = max_tokens
@@ -139,7 +143,10 @@ class AnthropicModel:
                     calls.append(ToolCall(block.id, block.name, dict(block.input)))
                 else:
                     calls.append(ToolCall(block.id, block.name, {}, "arguments were not a JSON object"))
-        return Turn("".join(text), calls)
+        stopped = None
+        if resp.stop_reason not in ("end_turn", "stop_sequence", "tool_use"):
+            stopped = {"refusal": "refused", "max_tokens": "truncated"}.get(resp.stop_reason, "stopped")
+        return Turn("".join(text), calls, stopped, resp.content)
 
 
 # --- OpenAI-compatible Chat Completions (OpenAI, Ollama, vLLM, LM Studio) ----------
@@ -153,14 +160,17 @@ def openai_messages(system: str, history: Sequence[Message]) -> list[dict[str, A
         elif isinstance(m, Turn):
             msg: dict[str, Any] = {"role": "assistant", "content": m.text or None}
             if m.tool_calls:
+                extras = (m.replay or {}).get("calls", {})
                 msg["tool_calls"] = [
                     {
                         "id": c.id,
                         "type": "function",
                         "function": {"name": c.name, "arguments": json.dumps(c.arguments)},
+                        **extras.get(c.id, {}),
                     }
                     for c in m.tool_calls
                 ]
+            msg.update((m.replay or {}).get("message", {}))
             out.append(msg)
         else:
             # Chat Completions has no error flag on tool results, so say it in the text.
@@ -185,19 +195,35 @@ def parse_arguments(raw: str | None) -> tuple[dict[str, Any], str | None]:
     return value, None
 
 
+def _extra(obj: Any) -> dict[str, Any]:
+    return getattr(obj, "model_extra", None) or {}
+
+
+def openai_replay(msg: Any) -> dict[str, Any] | None:
+    """Fields outside the standard that a service needs back on the next turn: DeepSeek
+    and OpenRouter return the model's reasoning beside the message, and Google signs
+    each tool call in extra_content."""
+    message = {k: v for k, v in _extra(msg).items() if k in ("reasoning_content", "reasoning_details") and v}
+    calls = {
+        tc.id: {"extra_content": _extra(tc)["extra_content"]}
+        for tc in msg.tool_calls or []
+        if _extra(tc).get("extra_content")
+    }
+    return {"message": message, "calls": calls} if message or calls else None
+
+
+def _openai_text(content: Any) -> str:
+    """Most services send a string; some send a list of parts, with reasoning among them."""
+    if isinstance(content, list):
+        return "".join(p["text"] for p in content if isinstance(p, dict) and isinstance(p.get("text"), str))
+    return content or ""
+
+
 class OpenAICompatibleModel:
-    """Any Chat Completions endpoint. base_url selects it (for example
-    http://127.0.0.1:11434/v1 for Ollama); the key comes from an environment variable."""
+    """Any Chat Completions endpoint; the client carries its address and key."""
 
-    adapter = "openai-compatible"
-
-    def __init__(
-        self, model: str, *, base_url: str | None = None, api_key: str | None = None, client: Any = None
-    ) -> None:
-        if client is None:
-            import openai
-
-            client = openai.AsyncOpenAI(base_url=base_url, api_key=api_key)
+    def __init__(self, model: str, *, client: Any, adapter: str = "openai-compatible") -> None:
+        self.adapter = adapter
         self.model = model
         self._client = client
 
@@ -213,7 +239,8 @@ class OpenAICompatibleModel:
                 for t in tools
             ],
         )
-        msg = resp.choices[0].message
+        choice = resp.choices[0]
+        msg = choice.message
         calls: list[ToolCall] = []
         for tc in msg.tool_calls or []:
             fn = getattr(tc, "function", None)
@@ -222,7 +249,11 @@ class OpenAICompatibleModel:
                 continue
             args, err = parse_arguments(fn.arguments)
             calls.append(ToolCall(tc.id, fn.name, args, err))
-        return Turn(msg.content or "", calls)
+        text = _openai_text(msg.content)
+        stopped = {"length": "truncated", "content_filter": "refused"}.get(choice.finish_reason)
+        if refusal := getattr(msg, "refusal", None):
+            stopped, text = "refused", text or refusal
+        return Turn(text, calls, stopped, openai_replay(msg))
 
 
 # --- Scripted replay -----------------------------------------------------------------

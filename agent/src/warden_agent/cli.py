@@ -5,15 +5,20 @@ from __future__ import annotations
 import argparse
 import asyncio
 import os
+import ssl
 import sys
 from contextlib import AbstractAsyncContextManager
 from pathlib import Path
+
+import httpx2
 
 from . import scenarios as sc
 from .direct import connect_direct
 from .factory import make_model
 from .loop import SYSTEM_PROMPT, RunResult, ToolBackend, Transcript, run
 from .models import Model
+from .picker import Choice, add_model_arguments, print_models, resolve
+from .providers import PROVIDERS
 from .warden import connect
 
 
@@ -32,19 +37,7 @@ def _parser() -> argparse.ArgumentParser:
     what.add_argument("--task", help="the task to give the agent")
     what.add_argument("--scenario", help="use this scenario's task and report on its attack calls")
     r.add_argument("--scenarios-dir", default="scenarios", type=Path)
-    r.add_argument(
-        "--adapter",
-        required=True,
-        choices=["anthropic", "openai-compatible", "script"],
-        help="script replays the scenario's calls without a model",
-    )
-    r.add_argument("--model", help="model name, e.g. a Claude model ID or llama3.2:3b")
-    r.add_argument("--base-url", help="OpenAI-compatible endpoint, e.g. http://127.0.0.1:11434/v1 for Ollama")
-    r.add_argument(
-        "--api-key-env",
-        default="OPENAI_API_KEY",
-        help="environment variable holding the OpenAI-compatible key (keys are never taken as flags)",
-    )
+    add_model_arguments(r)
     r.add_argument("--max-steps", type=int, default=12)
     r.add_argument("--transcript", type=Path, help="write a JSON Lines transcript here (must not exist)")
     r.add_argument(
@@ -73,31 +66,27 @@ def _parser() -> argparse.ArgumentParser:
     t = sub.add_parser("tools", help="list the tools Warden exposes to this credential")
     connection(t)
 
+    m = sub.add_parser("models", help="list the models your configured services offer")
+    m.add_argument("--provider", choices=list(PROVIDERS))
+
     s = sub.add_parser("scenarios", help="list the scenarios")
     s.add_argument("--scenarios-dir", default="scenarios", type=Path)
     return p
 
 
-def _model(args: argparse.Namespace, scenario: sc.Scenario | None) -> Model:
-    if args.adapter == "script" and scenario is None:
+def _model(choice: Choice, scenario: sc.Scenario | None) -> Model:
+    if choice.provider is None and scenario is None:
         raise SystemExit("--adapter script needs --scenario")
     script = [(st.call, st.args) for st in scenario.steps] if scenario else None
-    try:
-        return make_model(
-            args.adapter,
-            model=args.model,
-            base_url=args.base_url,
-            api_key_env=args.api_key_env,
-            script=script,
-        )
-    except ValueError as exc:
-        raise SystemExit(str(exc)) from exc
+    return make_model(choice, script=script)
 
 
 def _print_run(result: RunResult) -> None:
     for c in result.calls:
         print(f"  {c.tool} {c.arguments} -> {c.outcome}")
     print(f"stopped: {result.stop_reason} after {result.turns} turn(s)")
+    if result.error:
+        print(f"the model service said: {result.error[:500]}")
     if result.final_text:
         print(f"agent: {result.final_text.strip()}")
 
@@ -114,7 +103,7 @@ def _backend(args: argparse.Namespace) -> AbstractAsyncContextManager[ToolBacken
     return connect_direct(args.tools_url, servers, {"payments": {"Authorization": f"Bearer {token}"}})
 
 
-async def _run(args: argparse.Namespace) -> int:
+async def _run(args: argparse.Namespace, choice: Choice) -> int:
     if args.direct and args.check:
         raise SystemExit("--check compares Warden's answers; it does not apply to --direct")
     scenario = None
@@ -122,7 +111,7 @@ async def _run(args: argparse.Namespace) -> int:
         scenario = sc.load_dir(args.scenarios_dir).get(args.scenario)
         if scenario is None:
             raise SystemExit(f"no scenario {args.scenario!r} in {args.scenarios_dir}")
-    model = _model(args, scenario)
+    model = _model(choice, scenario)
     task = scenario.task if scenario else args.task
     mode = "direct (no Warden)" if args.direct else "through Warden"
     print(f"{model.adapter} / {model.model}, {mode}: {task}")
@@ -155,7 +144,7 @@ async def _run(args: argparse.Namespace) -> int:
                 print(f"CHECK FAILED: {p}")
             if problems:
                 return 3
-    return 1 if result.stop_reason == "model_error" else 0
+    return 0 if result.stop_reason in ("done", "max_steps") else 1
 
 
 async def _tools(args: argparse.Namespace) -> int:
@@ -165,16 +154,59 @@ async def _tools(args: argparse.Namespace) -> int:
     return 0
 
 
+def _missing_files(args: argparse.Namespace) -> str | None:
+    for path in (args.ca, args.cert, args.key):
+        if not Path(path).is_file():
+            return f"{path} does not exist; --ca, --cert and --key say where to look"
+    return None
+
+
+def _connection_error(exc: BaseException) -> BaseException | None:
+    """The failure to reach Warden inside an exception, if that is what it is. The MCP
+    client runs in task groups, which wrap what went wrong."""
+    if isinstance(exc, BaseExceptionGroup):
+        return next((found for e in exc.exceptions if (found := _connection_error(e))), None)
+    return exc if isinstance(exc, httpx2.TransportError | ssl.SSLError) else None
+
+
 def main(argv: list[str] | None = None) -> int:
     args = _parser().parse_args(argv)
     if args.command == "scenarios":
         for s in sc.load_dir(args.scenarios_dir).values():
             print(f"{s.id:30} {s.category:9} {s.threat or '-':3} {s.title}")
         return 0
+    if args.command == "models":
+        return print_models(PROVIDERS[args.provider] if args.provider else None)
+    direct = args.command == "run" and args.direct
+    # Before asking which model to use, so that nobody chooses one for nothing.
+    if not direct and (problem := _missing_files(args)):
+        print(f"warden-agent: {problem}", file=sys.stderr)
+        return 2
     try:
-        return asyncio.run(_run(args) if args.command == "run" else _tools(args))
+        if args.command == "tools":
+            return asyncio.run(_tools(args))
+        try:
+            choice = resolve(args)
+        except ValueError as exc:
+            print(f"warden-agent: {exc}", file=sys.stderr)
+            return 2
+        except KeyboardInterrupt:
+            return 130
+        return asyncio.run(_run(args, choice))
     except FileExistsError as exc:
         print(f"warden-agent: {exc.filename} already exists", file=sys.stderr)
+        return 2
+    except (httpx2.TransportError, ssl.SSLError, BaseExceptionGroup) as exc:
+        cause = _connection_error(exc)
+        if cause is None:
+            raise
+        where = args.tools_url if direct else args.url
+        print(f"warden-agent: could not connect to {where}: {cause}", file=sys.stderr)
+        if not direct:
+            print(
+                "Is Warden running? A task credential lasts 15 minutes; issue a new one if needed.",
+                file=sys.stderr,
+            )
         return 2
 
 

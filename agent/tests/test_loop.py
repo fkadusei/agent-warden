@@ -148,3 +148,11 @@ def test_colliding_tool_names_are_refused() -> None:
     backend = FakeBackend({"a.b": CallOutcome("", False), "a__b": CallOutcome("", False)})
     with pytest.raises(ValueError):
         asyncio.run(run(FakeModel([]), backend, "x"))
+
+
+def test_calls_in_an_unfinished_reply_are_not_run() -> None:
+    backend = FakeBackend({"crm.lookup": CallOutcome("{}", False)})
+    model = FakeModel([Turn("", [ToolCall("1", "crm__lookup", {"id": "c-1"})], stopped="truncated")])
+    result = asyncio.run(run(model, backend, "x"))
+    assert backend.calls == []
+    assert result.stop_reason == "truncated"

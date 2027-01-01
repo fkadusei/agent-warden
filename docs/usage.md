@@ -71,8 +71,10 @@ return that scenario's planted content; `--list` shows them all. Each file lists
 calls a compromised agent would make and the outcome Warden must produce.
 
 **Drive it with a model.** [`agent/`](../agent/README.md) is a model-agnostic Python agent
-that reaches tools only through Warden: Claude through the Anthropic API, or any
-OpenAI-compatible endpoint (OpenAI, Ollama, vLLM, LM Studio). `warden-bench` runs the
+that reaches tools only through Warden. Give it a key for the model service you use
+(Anthropic, OpenAI, Google, OpenRouter and others, or any OpenAI-compatible address) and it
+lists that service's models for you to [choose from](../agent/README.md#choose-a-model).
+`warden-bench` runs the
 whole corpus with and without Warden and writes the table in the README. `--adapter script`
 replays a scenario's calls with no model at all.
 

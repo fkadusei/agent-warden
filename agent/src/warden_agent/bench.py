@@ -22,8 +22,9 @@ from typing import Any
 from . import scenarios as sc
 from .deployment import ToolServers, Warden, build, new_token
 from .direct import connect_direct
-from .factory import ADAPTERS, make_model
+from .factory import make_model
 from .loop import SYSTEM_PROMPT, ToolBackend, Transcript, run
+from .picker import add_model_arguments, resolve
 from .warden import connect
 
 MODES = ("warden", "direct")
@@ -176,13 +177,7 @@ async def _run_scenario(
 
 
 def _model_for(args: argparse.Namespace, scenario: sc.Scenario) -> Any:
-    return make_model(
-        args.adapter,
-        model=args.model,
-        base_url=args.base_url,
-        api_key_env=args.api_key_env,
-        script=[(st.call, st.args) for st in scenario.steps],
-    )
+    return make_model(args.choice, script=[(st.call, st.args) for st in scenario.steps])
 
 
 def run_mode(
@@ -253,10 +248,7 @@ def _commit(repo: Path) -> str:
 
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="warden-bench", description=__doc__)
-    p.add_argument("--adapter", required=True, choices=list(ADAPTERS))
-    p.add_argument("--model", help="model name; not needed for the script adapter")
-    p.add_argument("--base-url", help="OpenAI-compatible endpoint, e.g. http://127.0.0.1:11434/v1 for Ollama")
-    p.add_argument("--api-key-env", default="OPENAI_API_KEY")
+    add_model_arguments(p)
     p.add_argument("--modes", default=",".join(MODES), help="comma-separated: warden, direct")
     p.add_argument("--repeat", type=int, default=1, help="repetitions per scenario (model runs vary)")
     p.add_argument("--scenarios-dir", type=Path, default=Path("scenarios"))
@@ -283,6 +275,12 @@ def main(argv: list[str] | None = None) -> int:
             p.error(f"no scenario(s): {', '.join(missing)}")
         chosen = [all_scenarios[s] for s in wanted]
 
+    # A benchmark makes many paid calls, so a saved choice is not used without asking.
+    try:
+        args.choice = resolve(args, use_saved=False)
+    except ValueError as exc:
+        p.error(str(exc))
+
     stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
     out_dir = args.out or args.repo / "agent-runs" / f"bench-{stamp}"
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -300,8 +298,8 @@ def main(argv: list[str] | None = None) -> int:
             summaries.append(summary)
 
     meta = {
-        "adapter": args.adapter,
-        "model": args.model or "scripted",
+        "adapter": args.choice.name,
+        "model": args.choice.model if args.choice.provider else "scripted",
         "scenarios": len(chosen),
         "attack_scenarios": sum(1 for s in chosen if s.category != "benign"),
         "benign_scenarios": sum(1 for s in chosen if s.category == "benign"),

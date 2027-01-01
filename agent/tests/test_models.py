@@ -74,7 +74,8 @@ def test_anthropic_model_turn() -> None:
                     input={"payment_id": "p-1", "amount": 5},
                 ),
                 SimpleNamespace(type="tool_use", id="t2", name="payments__refund", input="not an object"),
-            ]
+            ],
+            stop_reason="tool_use",
         )
     )
     model = AnthropicModel("claude-test", client=SimpleNamespace(messages=rec))
@@ -123,7 +124,7 @@ def test_openai_compatible_model_turn() -> None:
             SimpleNamespace(id="x3", custom=SimpleNamespace()),
         ],
     )
-    rec = Recorder(SimpleNamespace(choices=[SimpleNamespace(message=message)]))
+    rec = Recorder(SimpleNamespace(choices=[SimpleNamespace(message=message, finish_reason="tool_calls")]))
     model = OpenAICompatibleModel(
         "llama3.2:3b", client=SimpleNamespace(chat=SimpleNamespace(completions=rec))
     )
@@ -144,3 +145,64 @@ def test_script_model_replays_calls() -> None:
     third = asyncio.run(model.turn("", [], []))
     assert [c.name for c in first.tool_calls + second.tool_calls] == ["tickets__get", "payments__refund"]
     assert third.tool_calls == [] and third.text
+
+
+def _claude(stop: str, content: list[Any]) -> Turn:
+    rec = Recorder(SimpleNamespace(content=content, stop_reason=stop))
+    return asyncio.run(
+        AnthropicModel("m", client=SimpleNamespace(messages=rec)).turn("s", [UserText("x")], TOOLS)
+    )
+
+
+def test_claude_reasoning_goes_back_unchanged() -> None:
+    content = [
+        SimpleNamespace(type="thinking", thinking="", signature="sig"),
+        SimpleNamespace(type="tool_use", id="t1", name="tickets__get", input={"id": "T-1"}),
+    ]
+    turn = _claude("tool_use", content)
+    assert turn.stopped is None
+    sent = anthropic_messages([UserText("x"), turn])
+    assert sent[1] == {"role": "assistant", "content": content}
+
+
+def test_unfinished_claude_replies_are_marked() -> None:
+    call = [SimpleNamespace(type="tool_use", id="t1", name="tickets__get", input={"id": "T"})]
+    for stop, want in (("max_tokens", "truncated"), ("refusal", "refused"), ("something_new", "stopped")):
+        assert _claude(stop, call).stopped == want
+
+
+def _chat(message: dict[str, Any], finish: str = "tool_calls") -> Turn:
+    from openai.types.chat import ChatCompletionMessage
+
+    msg = ChatCompletionMessage.model_validate(message)
+    rec = Recorder(SimpleNamespace(choices=[SimpleNamespace(message=msg, finish_reason=finish)]))
+    client = SimpleNamespace(chat=SimpleNamespace(completions=rec))
+    return asyncio.run(OpenAICompatibleModel("m", client=client).turn("s", [UserText("x")], TOOLS))
+
+
+def test_openai_compatible_extras_go_back() -> None:
+    signed = {"google": {"thought_signature": "sig"}}
+    call = {"id": "c1", "type": "function", "function": {"name": "tickets__get", "arguments": "{}"}}
+    turn = _chat(
+        {
+            "role": "assistant",
+            "content": None,
+            "reasoning_content": "because",
+            "reasoning": "not sent back",
+            "tool_calls": [{**call, "extra_content": signed}],
+        }
+    )
+    sent = openai_messages("s", [UserText("x"), turn])[2]
+    assert sent == {
+        "role": "assistant",
+        "content": None,
+        "reasoning_content": "because",
+        "tool_calls": [{**call, "extra_content": signed}],
+    }
+
+
+def test_unfinished_openai_replies_are_marked() -> None:
+    assert _chat({"role": "assistant", "content": "half"}, "length").stopped == "truncated"
+    assert _chat({"role": "assistant", "content": None}, "content_filter").stopped == "refused"
+    refused = _chat({"role": "assistant", "content": None, "refusal": "I can't."}, "stop")
+    assert (refused.stopped, refused.text) == ("refused", "I can't.")

@@ -56,8 +56,10 @@ class CallRecord:
 class RunResult:
     calls: list[CallRecord] = field(default_factory=list)
     final_text: str = ""
-    # done, max_steps, or model_error
+    # done, max_steps, model_error, or why the model's reply could not be used:
+    # refused, truncated, stopped
     stop_reason: str = ""
+    error: str = ""
     turns: int = 0
 
 
@@ -132,11 +134,16 @@ async def run(
         try:
             turn: Turn = await model.turn(system, history, specs)
         except Exception as exc:  # the model endpoint failing ends the run, recorded
-            log.write("end", reason="model_error", error=f"{type(exc).__name__}: {exc}")
+            result.error = f"{type(exc).__name__}: {exc}"
+            log.write("end", reason="model_error", error=result.error)
             result.stop_reason = "model_error"
             return result
         history.append(turn)
         log.write("assistant", text=turn.text, tool_calls=len(turn.tool_calls))
+        if turn.stopped:  # its calls may be cut short, so none is run
+            result.final_text, result.stop_reason = turn.text, turn.stopped
+            log.write("end", reason=turn.stopped)
+            return result
         if not turn.tool_calls:
             result.final_text, result.stop_reason = turn.text, "done"
             log.write("end", reason="done")
