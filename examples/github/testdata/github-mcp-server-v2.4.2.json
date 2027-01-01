@@ -1,0 +1,1748 @@
+{
+ "source": "github-mcp-server 2.4.2, tools/list, icons left out. See LICENSE.",
+ "tools": [
+  {
+   "annotations": {
+    "idempotentHint": false,
+    "readOnlyHint": false,
+    "title": "Add comment to issue or pull request"
+   },
+   "description": "Add a comment and/or reaction to a specific issue or issue comment in a GitHub repository. Use this tool with pull requests as well (in this case pass pull request number as issue_number), but only if user is not asking specifically to add or react to review comments. At least one of body or reaction is required.",
+   "inputSchema": {
+    "properties": {
+     "body": {
+      "description": "Comment content. Required unless reaction is provided.",
+      "minLength": 1,
+      "type": "string"
+     },
+     "comment_id": {
+      "description": "The numeric ID of the issue or pull request comment to react to. Use this for reactions to comments; omit it to react to the issue or pull request itself. Cannot be combined with body.",
+      "minimum": 1,
+      "type": "integer"
+     },
+     "issue_number": {
+      "description": "Issue or pull request number to comment on or react to.",
+      "type": "number"
+     },
+     "owner": {
+      "description": "Repository owner",
+      "type": "string",
+      "x-mcp-header": "owner"
+     },
+     "reaction": {
+      "description": "Emoji reaction to add. Required unless body is provided.",
+      "enum": [
+       "+1",
+       "-1",
+       "laugh",
+       "confused",
+       "heart",
+       "hooray",
+       "rocket",
+       "eyes"
+      ],
+      "type": "string"
+     },
+     "repo": {
+      "description": "Repository name",
+      "type": "string",
+      "x-mcp-header": "repo"
+     }
+    },
+    "required": [
+     "owner",
+     "repo",
+     "issue_number"
+    ],
+    "type": "object"
+   },
+   "name": "add_issue_comment",
+   "outputSchema": {
+    "oneOf": [
+     {
+      "type": "null"
+     },
+     {
+      "additionalProperties": false,
+      "properties": {
+       "html_url": {
+        "description": "The web URL of the created issue comment.",
+        "type": "string"
+       },
+       "id": {
+        "description": "The ID of the created comment or reaction.",
+        "type": "string"
+       }
+      },
+      "required": [
+       "id",
+       "html_url"
+      ],
+      "type": "object"
+     },
+     {
+      "additionalProperties": false,
+      "properties": {
+       "id": {
+        "description": "The ID of the created reaction.",
+        "type": "string"
+       }
+      },
+      "required": [
+       "id"
+      ],
+      "type": "object"
+     },
+     {
+      "additionalProperties": false,
+      "properties": {
+       "comment": {
+        "additionalProperties": false,
+        "properties": {
+         "html_url": {
+          "description": "The web URL of the created issue comment.",
+          "type": "string"
+         },
+         "id": {
+          "description": "The ID of the created comment or reaction.",
+          "type": "string"
+         }
+        },
+        "required": [
+         "id",
+         "html_url"
+        ],
+        "type": "object"
+       },
+       "reaction": {
+        "additionalProperties": false,
+        "properties": {
+         "id": {
+          "description": "The ID of the created reaction.",
+          "type": "string"
+         }
+        },
+        "required": [
+         "id"
+        ],
+        "type": "object"
+       }
+      },
+      "required": [
+       "comment",
+       "reaction"
+      ],
+      "type": "object"
+     }
+    ],
+    "type": [
+     "object",
+     "null"
+    ]
+   }
+  },
+  {
+   "annotations": {
+    "idempotentHint": false,
+    "readOnlyHint": true,
+    "title": "Get issue details"
+   },
+   "description": "Get information about a specific issue in a GitHub repository.",
+   "inputSchema": {
+    "properties": {
+     "issue_number": {
+      "description": "The number of the issue",
+      "type": "number"
+     },
+     "method": {
+      "description": "The read operation to perform on a single issue.\nOptions are:\n1. get - Get issue details. Also returns best-effort hierarchy flags (`has_parent`, `has_children`); `parent` and `sub_issues_summary` are optional relationship summaries, and `closed_by_pull_requests` summarizes the pull requests configured to close the issue as `total_count` plus up to 5 `references`.\n2. get_comments - Get issue comments.\n3. get_sub_issues - Get sub-issues (children) of the issue.\n4. get_parent - Get the parent issue, if this issue is a sub-issue of another.\n5. get_labels - Get labels assigned to the issue.\n",
+      "enum": [
+       "get",
+       "get_comments",
+       "get_sub_issues",
+       "get_parent",
+       "get_labels"
+      ],
+      "type": "string"
+     },
+     "owner": {
+      "description": "The owner of the repository",
+      "type": "string",
+      "x-mcp-header": "owner"
+     },
+     "page": {
+      "description": "Page number for pagination (min 1)",
+      "minimum": 1,
+      "type": "number"
+     },
+     "perPage": {
+      "description": "Results per page for pagination (min 1, max 100)",
+      "maximum": 100,
+      "minimum": 1,
+      "type": "number"
+     },
+     "repo": {
+      "description": "The name of the repository",
+      "type": "string",
+      "x-mcp-header": "repo"
+     }
+    },
+    "required": [
+     "method",
+     "owner",
+     "repo",
+     "issue_number"
+    ],
+    "type": "object"
+   },
+   "name": "issue_read",
+   "outputSchema": {
+    "additionalProperties": false,
+    "oneOf": [
+     {
+      "properties": {
+       "comments": {
+        "not": {
+         "description": "Any value."
+        }
+       },
+       "labels": {
+        "not": {
+         "description": "Any value."
+        }
+       },
+       "method": {
+        "enum": [
+         "get"
+        ]
+       },
+       "parent": {
+        "not": {
+         "description": "Any value."
+        }
+       },
+       "sub_issues": {
+        "not": {
+         "description": "Any value."
+        }
+       },
+       "totalCount": {
+        "not": {
+         "description": "Any value."
+        }
+       }
+      },
+      "required": [
+       "issue"
+      ]
+     },
+     {
+      "properties": {
+       "issue": {
+        "not": {
+         "description": "Any value."
+        }
+       },
+       "labels": {
+        "not": {
+         "description": "Any value."
+        }
+       },
+       "method": {
+        "enum": [
+         "get_comments"
+        ]
+       },
+       "parent": {
+        "not": {
+         "description": "Any value."
+        }
+       },
+       "sub_issues": {
+        "not": {
+         "description": "Any value."
+        }
+       },
+       "totalCount": {
+        "not": {
+         "description": "Any value."
+        }
+       }
+      },
+      "required": [
+       "comments"
+      ]
+     },
+     {
+      "properties": {
+       "comments": {
+        "not": {
+         "description": "Any value."
+        }
+       },
+       "issue": {
+        "not": {
+         "description": "Any value."
+        }
+       },
+       "labels": {
+        "not": {
+         "description": "Any value."
+        }
+       },
+       "method": {
+        "enum": [
+         "get_sub_issues"
+        ]
+       },
+       "parent": {
+        "not": {
+         "description": "Any value."
+        }
+       },
+       "totalCount": {
+        "not": {
+         "description": "Any value."
+        }
+       }
+      },
+      "required": [
+       "sub_issues"
+      ]
+     },
+     {
+      "properties": {
+       "comments": {
+        "not": {
+         "description": "Any value."
+        }
+       },
+       "issue": {
+        "not": {
+         "description": "Any value."
+        }
+       },
+       "labels": {
+        "not": {
+         "description": "Any value."
+        }
+       },
+       "method": {
+        "enum": [
+         "get_parent"
+        ]
+       },
+       "sub_issues": {
+        "not": {
+         "description": "Any value."
+        }
+       },
+       "totalCount": {
+        "not": {
+         "description": "Any value."
+        }
+       }
+      },
+      "required": [
+       "parent"
+      ]
+     },
+     {
+      "properties": {
+       "comments": {
+        "not": {
+         "description": "Any value."
+        }
+       },
+       "issue": {
+        "not": {
+         "description": "Any value."
+        }
+       },
+       "method": {
+        "enum": [
+         "get_labels"
+        ]
+       },
+       "parent": {
+        "not": {
+         "description": "Any value."
+        }
+       },
+       "sub_issues": {
+        "not": {
+         "description": "Any value."
+        }
+       }
+      },
+      "required": [
+       "labels",
+       "totalCount"
+      ]
+     }
+    ],
+    "properties": {
+     "comments": {
+      "items": {
+       "additionalProperties": false,
+       "properties": {
+        "author_association": {
+         "type": "string"
+        },
+        "body": {
+         "type": "string"
+        },
+        "created_at": {
+         "description": "Creation time (RFC 3339).",
+         "type": "string"
+        },
+        "html_url": {
+         "description": "Human-readable comment link.",
+         "type": "string"
+        },
+        "id": {
+         "type": "integer"
+        },
+        "reactions": {
+         "additionalProperties": false,
+         "properties": {
+          "+1": {
+           "type": "integer"
+          },
+          "-1": {
+           "type": "integer"
+          },
+          "confused": {
+           "type": "integer"
+          },
+          "eyes": {
+           "type": "integer"
+          },
+          "heart": {
+           "type": "integer"
+          },
+          "hooray": {
+           "type": "integer"
+          },
+          "laugh": {
+           "type": "integer"
+          },
+          "rocket": {
+           "type": "integer"
+          },
+          "total_count": {
+           "type": "integer"
+          }
+         },
+         "required": [
+          "total_count",
+          "+1",
+          "-1",
+          "laugh",
+          "confused",
+          "heart",
+          "hooray",
+          "rocket",
+          "eyes"
+         ],
+         "type": [
+          "null",
+          "object"
+         ]
+        },
+        "updated_at": {
+         "description": "Last update time (RFC 3339).",
+         "type": "string"
+        },
+        "user": {
+         "additionalProperties": false,
+         "properties": {
+          "id": {
+           "type": "integer"
+          },
+          "login": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "login"
+         ],
+         "type": [
+          "null",
+          "object"
+         ]
+        }
+       },
+       "required": [
+        "id",
+        "html_url"
+       ],
+       "type": "object"
+      },
+      "type": [
+       "null",
+       "array"
+      ]
+     },
+     "issue": {
+      "additionalProperties": false,
+      "properties": {
+       "assignees": {
+        "items": {
+         "type": "string"
+        },
+        "type": [
+         "null",
+         "array"
+        ]
+       },
+       "author_association": {
+        "type": "string"
+       },
+       "body": {
+        "type": "string"
+       },
+       "closed_at": {
+        "description": "Closure time (RFC 3339), when closed.",
+        "type": "string"
+       },
+       "closed_by": {
+        "type": "string"
+       },
+       "closed_by_pull_requests": {
+        "additionalProperties": false,
+        "properties": {
+         "references": {
+          "items": {
+           "additionalProperties": false,
+           "properties": {
+            "number": {
+             "type": "integer"
+            },
+            "repository": {
+             "type": "string"
+            },
+            "state": {
+             "type": "string"
+            },
+            "title": {
+             "type": "string"
+            },
+            "url": {
+             "type": "string"
+            }
+           },
+           "required": [
+            "number",
+            "title",
+            "state",
+            "url"
+           ],
+           "type": "object"
+          },
+          "type": [
+           "null",
+           "array"
+          ]
+         },
+         "total_count": {
+          "type": "integer"
+         }
+        },
+        "required": [
+         "total_count",
+         "references"
+        ],
+        "type": [
+         "null",
+         "object"
+        ]
+       },
+       "comments": {
+        "description": "Number of comments.",
+        "type": "integer"
+       },
+       "created_at": {
+        "description": "Creation time (RFC 3339).",
+        "type": "string"
+       },
+       "draft": {
+        "type": "boolean"
+       },
+       "field_values": {
+        "items": {
+         "additionalProperties": false,
+         "properties": {
+          "field": {
+           "type": "string"
+          },
+          "value": {
+           "type": "string"
+          },
+          "values": {
+           "items": {
+            "type": "string"
+           },
+           "type": [
+            "null",
+            "array"
+           ]
+          }
+         },
+         "required": [
+          "field"
+         ],
+         "type": "object"
+        },
+        "type": [
+         "null",
+         "array"
+        ]
+       },
+       "has_children": {
+        "type": [
+         "null",
+         "boolean"
+        ]
+       },
+       "has_parent": {
+        "type": [
+         "null",
+         "boolean"
+        ]
+       },
+       "html_url": {
+        "description": "Human-readable issue link.",
+        "type": "string"
+       },
+       "issue_type": {
+        "type": "string"
+       },
+       "labels": {
+        "items": {
+         "type": "string"
+        },
+        "type": [
+         "null",
+         "array"
+        ]
+       },
+       "locked": {
+        "type": "boolean"
+       },
+       "milestone": {
+        "type": "string"
+       },
+       "number": {
+        "type": "integer"
+       },
+       "parent": {
+        "additionalProperties": false,
+        "properties": {
+         "number": {
+          "type": "integer"
+         },
+         "repository": {
+          "type": "string"
+         },
+         "state": {
+          "type": "string"
+         },
+         "title": {
+          "type": "string"
+         },
+         "url": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "number",
+         "title",
+         "state",
+         "url"
+        ],
+        "type": [
+         "null",
+         "object"
+        ]
+       },
+       "reactions": {
+        "additionalProperties": false,
+        "properties": {
+         "+1": {
+          "type": "integer"
+         },
+         "-1": {
+          "type": "integer"
+         },
+         "confused": {
+          "type": "integer"
+         },
+         "eyes": {
+          "type": "integer"
+         },
+         "heart": {
+          "type": "integer"
+         },
+         "hooray": {
+          "type": "integer"
+         },
+         "laugh": {
+          "type": "integer"
+         },
+         "rocket": {
+          "type": "integer"
+         },
+         "total_count": {
+          "type": "integer"
+         }
+        },
+        "required": [
+         "total_count",
+         "+1",
+         "-1",
+         "laugh",
+         "confused",
+         "heart",
+         "hooray",
+         "rocket",
+         "eyes"
+        ],
+        "type": [
+         "null",
+         "object"
+        ]
+       },
+       "state": {
+        "description": "Issue state (lowercase REST value).",
+        "enum": [
+         "",
+         "open",
+         "closed"
+        ],
+        "type": "string"
+       },
+       "state_reason": {
+        "enum": [
+         "completed",
+         "not_planned",
+         "reopened",
+         "duplicate"
+        ],
+        "type": "string"
+       },
+       "status": {
+        "additionalProperties": false,
+        "description": "The issue's planning status, or null when it has none or it is not recognized. Draft and Backlog are backlog; Todo is planned; In progress and In review are started; Done is completed; Not planned is not_planned; Duplicate is duplicate.",
+        "properties": {
+         "category": {
+          "enum": [
+           "backlog",
+           "planned",
+           "started",
+           "completed",
+           "not_planned",
+           "duplicate"
+          ],
+          "type": "string"
+         },
+         "id": {
+          "description": "The status ID.",
+          "type": "integer"
+         },
+         "name": {
+          "enum": [
+           "Draft",
+           "Backlog",
+           "Todo",
+           "In progress",
+           "In review",
+           "Done",
+           "Not planned",
+           "Duplicate"
+          ],
+          "type": "string"
+         }
+        },
+        "required": [
+         "id",
+         "name",
+         "category"
+        ],
+        "type": [
+         "object",
+         "null"
+        ]
+       },
+       "sub_issues_summary": {
+        "additionalProperties": false,
+        "properties": {
+         "completed": {
+          "description": "Number of completed sub-issues.",
+          "type": "integer"
+         },
+         "percent_completed": {
+          "description": "Completed sub-issues as a percentage (0-100).",
+          "type": "integer"
+         },
+         "total": {
+          "description": "Total number of sub-issues.",
+          "type": "integer"
+         }
+        },
+        "required": [
+         "total",
+         "completed",
+         "percent_completed"
+        ],
+        "type": [
+         "null",
+         "object"
+        ]
+       },
+       "title": {
+        "type": "string"
+       },
+       "updated_at": {
+        "description": "Last update time (RFC 3339).",
+        "type": "string"
+       },
+       "user": {
+        "additionalProperties": false,
+        "properties": {
+         "id": {
+          "type": "integer"
+         },
+         "login": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "login"
+        ],
+        "type": [
+         "null",
+         "object"
+        ]
+       }
+      },
+      "required": [
+       "number",
+       "title",
+       "state",
+       "assignees",
+       "status"
+      ],
+      "type": [
+       "null",
+       "object"
+      ]
+     },
+     "labels": {
+      "items": {
+       "additionalProperties": false,
+       "properties": {
+        "color": {
+         "type": "string"
+        },
+        "description": {
+         "type": "string"
+        },
+        "id": {
+         "type": "string"
+        },
+        "name": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "color",
+        "description",
+        "id",
+        "name"
+       ],
+       "type": "object"
+      },
+      "type": [
+       "null",
+       "array"
+      ]
+     },
+     "method": {
+      "enum": [
+       "get",
+       "get_comments",
+       "get_sub_issues",
+       "get_parent",
+       "get_labels"
+      ],
+      "type": "string"
+     },
+     "parent": {
+      "additionalProperties": false,
+      "properties": {
+       "number": {
+        "type": "integer"
+       },
+       "repository": {
+        "type": "string"
+       },
+       "state": {
+        "description": "Parent issue state (uppercase GraphQL value).",
+        "enum": [
+         "",
+         "OPEN",
+         "CLOSED"
+        ],
+        "type": "string"
+       },
+       "title": {
+        "type": "string"
+       },
+       "url": {
+        "description": "Human-readable parent issue link.",
+        "type": "string"
+       }
+      },
+      "required": [
+       "number",
+       "repository",
+       "state",
+       "title",
+       "url"
+      ],
+      "type": [
+       "null",
+       "object"
+      ]
+     },
+     "sub_issues": {
+      "items": {
+       "additionalProperties": false,
+       "properties": {
+        "assignees": {
+         "items": {
+          "type": "string"
+         },
+         "type": [
+          "null",
+          "array"
+         ]
+        },
+        "body": {
+         "type": [
+          "null",
+          "string"
+         ]
+        },
+        "closed_at": {
+         "description": "Closure time (RFC 3339), when closed.",
+         "type": "string"
+        },
+        "comments": {
+         "description": "Number of comments.",
+         "type": [
+          "null",
+          "integer"
+         ]
+        },
+        "created_at": {
+         "description": "Creation time (RFC 3339).",
+         "type": "string"
+        },
+        "field_values": {
+         "items": {
+          "additionalProperties": false,
+          "properties": {
+           "data_type": {
+            "description": "REST issue field type.",
+            "enum": [
+             "text",
+             "number",
+             "date",
+             "single_select"
+            ],
+            "type": "string"
+           },
+           "issue_field_id": {
+            "type": "integer"
+           },
+           "value": {
+            "type": [
+             "string",
+             "number",
+             "boolean",
+             "null"
+            ]
+           }
+          },
+          "required": [
+           "issue_field_id",
+           "data_type",
+           "value"
+          ],
+          "type": [
+           "null",
+           "object"
+          ]
+         },
+         "type": [
+          "null",
+          "array"
+         ]
+        },
+        "html_url": {
+         "description": "Human-readable issue link.",
+         "type": [
+          "null",
+          "string"
+         ]
+        },
+        "id": {
+         "type": [
+          "null",
+          "integer"
+         ]
+        },
+        "issue_type": {
+         "type": "string"
+        },
+        "labels": {
+         "items": {
+          "type": "string"
+         },
+         "type": [
+          "null",
+          "array"
+         ]
+        },
+        "milestone": {
+         "type": "string"
+        },
+        "number": {
+         "type": [
+          "null",
+          "integer"
+         ]
+        },
+        "state": {
+         "description": "Issue state (lowercase REST value).",
+         "enum": [
+          "open",
+          "closed"
+         ],
+         "type": [
+          "null",
+          "string"
+         ]
+        },
+        "state_reason": {
+         "enum": [
+          "completed",
+          "not_planned",
+          "reopened",
+          "duplicate"
+         ],
+         "type": [
+          "null",
+          "string"
+         ]
+        },
+        "sub_issues_summary": {
+         "additionalProperties": false,
+         "properties": {
+          "completed": {
+           "description": "Number of completed sub-issues.",
+           "type": "integer"
+          },
+          "percent_completed": {
+           "description": "Completed sub-issues as a percentage (0-100).",
+           "type": "integer"
+          },
+          "total": {
+           "description": "Total number of sub-issues.",
+           "type": "integer"
+          }
+         },
+         "required": [
+          "total",
+          "completed",
+          "percent_completed"
+         ],
+         "type": [
+          "null",
+          "object"
+         ]
+        },
+        "title": {
+         "type": [
+          "null",
+          "string"
+         ]
+        },
+        "updated_at": {
+         "description": "Last update time (RFC 3339).",
+         "type": "string"
+        },
+        "user": {
+         "additionalProperties": false,
+         "properties": {
+          "id": {
+           "type": "integer"
+          },
+          "login": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "login"
+         ],
+         "type": [
+          "null",
+          "object"
+         ]
+        }
+       },
+       "required": [
+        "assignees"
+       ],
+       "type": [
+        "object",
+        "null"
+       ]
+      },
+      "type": [
+       "array",
+       "null"
+      ]
+     },
+     "totalCount": {
+      "type": [
+       "null",
+       "integer"
+      ]
+     }
+    },
+    "required": [
+     "method"
+    ],
+    "type": "object"
+   }
+  },
+  {
+   "_meta": {
+    "ui": {
+     "resourceUri": "ui://github-mcp-server/issue-write",
+     "visibility": [
+      "model",
+      "app"
+     ]
+    }
+   },
+   "annotations": {
+    "idempotentHint": false,
+    "readOnlyHint": false,
+    "title": "Create or update issue/pull request"
+   },
+   "description": "Create a new or update an existing issue in a GitHub repository.",
+   "inputSchema": {
+    "properties": {
+     "assignees": {
+      "description": "Usernames to assign to this issue",
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     },
+     "body": {
+      "description": "Issue body content",
+      "type": "string"
+     },
+     "duplicate_of": {
+      "description": "Issue number that this issue is a duplicate of. Required when state_reason is 'duplicate'.",
+      "type": "number"
+     },
+     "issue_fields": {
+      "description": "Issue field values to set or clear. Each item requires 'field_name' and exactly one of 'value', 'field_option_name', or 'delete: true'.",
+      "items": {
+       "additionalProperties": false,
+       "properties": {
+        "delete": {
+         "description": "Set to true to clear this field's current value on the issue. When false or omitted, this property is ignored. Cannot be true when 'value' or 'field_option_name' is provided.",
+         "type": "boolean"
+        },
+        "field_name": {
+         "description": "Issue field name (case-insensitive). Must match a field returned by list_issue_fields for this repository or its organization.",
+         "type": "string"
+        },
+        "field_option_name": {
+         "description": "Option name for single-select fields. Validated against the field's options before the API call. Cannot be combined with 'value' or 'delete: true'.",
+         "type": "string"
+        },
+        "value": {
+         "description": "Value to set. Use for text, number, and date fields (date as YYYY-MM-DD). For single-select fields, prefer 'field_option_name' so the option is validated before the API call. Cannot be combined with 'field_option_name' or 'delete: true'.",
+         "type": [
+          "string",
+          "number",
+          "boolean"
+         ]
+        }
+       },
+       "required": [
+        "field_name"
+       ],
+       "type": "object"
+      },
+      "type": "array"
+     },
+     "issue_number": {
+      "description": "Issue number to update",
+      "type": "number"
+     },
+     "labels": {
+      "description": "Labels to apply to this issue",
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     },
+     "method": {
+      "description": "Write operation to perform on a single issue.\nOptions are:\n- 'create' - creates a new issue.\n- 'update' - updates an existing issue.\n",
+      "enum": [
+       "create",
+       "update"
+      ],
+      "type": "string"
+     },
+     "milestone": {
+      "description": "Milestone number",
+      "type": "number"
+     },
+     "owner": {
+      "description": "Repository owner",
+      "type": "string",
+      "x-mcp-header": "owner"
+     },
+     "parent_issue_number": {
+      "description": "Issue number of the parent issue. Only used when method is 'create' and cannot be combined with issue_fields. The new issue is created and attached to this parent in the same operation.",
+      "minimum": 1,
+      "type": "number"
+     },
+     "parent_owner": {
+      "description": "Repository owner of the parent issue. Must be provided with parent_repo. Omit both to use owner and repo. Only used when method is 'create' and parent_issue_number is provided.",
+      "type": "string"
+     },
+     "parent_repo": {
+      "description": "Repository name of the parent issue. Must be provided with parent_owner. Omit both to use owner and repo. Only used when method is 'create' and parent_issue_number is provided.",
+      "type": "string"
+     },
+     "repo": {
+      "description": "Repository name",
+      "type": "string",
+      "x-mcp-header": "repo"
+     },
+     "state": {
+      "description": "New state",
+      "enum": [
+       "open",
+       "closed"
+      ],
+      "type": "string"
+     },
+     "state_reason": {
+      "description": "Reason for the state change. Ignored unless state is changed.",
+      "enum": [
+       "completed",
+       "not_planned",
+       "duplicate"
+      ],
+      "type": "string"
+     },
+     "status": {
+      "description": "Initial planning status (create only). Only open statuses are supported. Draft and Backlog are backlog; Todo is planned; In progress and In review are started. Omit to use the default status, Backlog.",
+      "enum": [
+       "Draft",
+       "Backlog",
+       "Todo",
+       "In progress",
+       "In review"
+      ],
+      "type": "string"
+     },
+     "title": {
+      "description": "Issue title",
+      "type": "string"
+     },
+     "type": {
+      "anyOf": [
+       {
+        "minLength": 1,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Type of this issue. For updates, pass null to remove the current type. Only use if issue types are enabled for this repository. Use list_issue_types to get valid type values for this repository or its owner organization. If the repository doesn't support issue types, omit this parameter."
+     }
+    },
+    "required": [
+     "method",
+     "owner",
+     "repo"
+    ],
+    "type": "object"
+   },
+   "name": "issue_write",
+   "outputSchema": {
+    "additionalProperties": false,
+    "oneOf": [
+     {
+      "properties": {
+       "reason": {
+        "not": {
+         "description": "Any value."
+        }
+       },
+       "status": {
+        "not": {
+         "description": "Any value."
+        }
+       }
+      },
+      "required": [
+       "method",
+       "issue"
+      ]
+     },
+     {
+      "properties": {
+       "issue": {
+        "not": {
+         "description": "Any value."
+        }
+       },
+       "method": {
+        "not": {
+         "description": "Any value."
+        }
+       }
+      },
+      "required": [
+       "status",
+       "reason"
+      ]
+     }
+    ],
+    "properties": {
+     "issue": {
+      "additionalProperties": false,
+      "properties": {
+       "id": {
+        "type": "string"
+       },
+       "status_warning": {
+        "additionalProperties": false,
+        "properties": {
+         "applied": {
+          "type": "string"
+         },
+         "message": {
+          "type": "string"
+         },
+         "requested": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "requested",
+         "applied",
+         "message"
+        ],
+        "type": [
+         "null",
+         "object"
+        ]
+       },
+       "url": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "id",
+       "url"
+      ],
+      "type": [
+       "null",
+       "object"
+      ]
+     },
+     "method": {
+      "enum": [
+       "create",
+       "update"
+      ],
+      "type": "string"
+     },
+     "reason": {
+      "type": "string"
+     },
+     "status": {
+      "enum": [
+       "awaiting_user_submission"
+      ],
+      "type": "string"
+     }
+    },
+    "type": "object"
+   }
+  },
+  {
+   "annotations": {
+    "idempotentHint": false,
+    "readOnlyHint": true,
+    "title": "List issues"
+   },
+   "description": "List issues in a GitHub repository. For pagination, use the 'endCursor' from the previous response's 'pageInfo' in the 'after' parameter.",
+   "inputSchema": {
+    "properties": {
+     "after": {
+      "description": "Cursor for pagination. Use the cursor from the previous response.",
+      "type": "string"
+     },
+     "direction": {
+      "description": "Order direction. If provided, the 'orderBy' also needs to be provided.",
+      "enum": [
+       "ASC",
+       "DESC"
+      ],
+      "type": "string"
+     },
+     "field_filters": {
+      "description": "Filter by custom issue field values. Each entry takes a field_name and a value; the server looks up the field and coerces the value to its type (single-select option name, text, number, or YYYY-MM-DD date).",
+      "items": {
+       "properties": {
+        "field_name": {
+         "description": "Name of the custom field (e.g. \"Priority\"). Case-insensitive.",
+         "type": "string"
+        },
+        "value": {
+         "description": "Value to filter on. For single-select fields, the option name (e.g. \"P1\"). For dates, YYYY-MM-DD. For numbers, the numeric value as a string. For text, the text value.",
+         "type": "string"
+        }
+       },
+       "required": [
+        "field_name",
+        "value"
+       ],
+       "type": "object"
+      },
+      "type": "array"
+     },
+     "fields": {
+      "description": "Subset of fields to return for each issue. If omitted, all fields are returned. Use this to reduce response size when you only need specific fields; omitting 'body' and 'field_values' in particular drops the largest per-result data.",
+      "items": {
+       "enum": [
+        "number",
+        "title",
+        "body",
+        "state",
+        "user",
+        "labels",
+        "assignees",
+        "comments",
+        "created_at",
+        "updated_at",
+        "field_values"
+       ],
+       "type": "string"
+      },
+      "type": "array"
+     },
+     "labels": {
+      "description": "Filter by labels",
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     },
+     "orderBy": {
+      "description": "Order issues by field. If provided, the 'direction' also needs to be provided.",
+      "enum": [
+       "CREATED_AT",
+       "UPDATED_AT",
+       "COMMENTS"
+      ],
+      "type": "string"
+     },
+     "owner": {
+      "description": "Repository owner",
+      "type": "string",
+      "x-mcp-header": "owner"
+     },
+     "perPage": {
+      "description": "Results per page for pagination (min 1, max 100)",
+      "maximum": 100,
+      "minimum": 1,
+      "type": "number"
+     },
+     "repo": {
+      "description": "Repository name",
+      "type": "string",
+      "x-mcp-header": "repo"
+     },
+     "since": {
+      "description": "Filter by date (ISO 8601 timestamp)",
+      "type": "string"
+     },
+     "state": {
+      "description": "Filter by state, by default both open and closed issues are returned when not provided",
+      "enum": [
+       "OPEN",
+       "CLOSED"
+      ],
+      "type": "string"
+     }
+    },
+    "required": [
+     "owner",
+     "repo"
+    ],
+    "type": "object"
+   },
+   "name": "list_issues",
+   "outputSchema": {
+    "additionalProperties": false,
+    "properties": {
+     "issues": {
+      "items": {
+       "additionalProperties": false,
+       "properties": {
+        "assignees": {
+         "items": {
+          "type": "string"
+         },
+         "type": [
+          "null",
+          "array"
+         ]
+        },
+        "body": {
+         "type": [
+          "null",
+          "string"
+         ]
+        },
+        "comments": {
+         "type": [
+          "null",
+          "integer"
+         ]
+        },
+        "created_at": {
+         "type": [
+          "null",
+          "string"
+         ]
+        },
+        "field_values": {
+         "items": {
+          "additionalProperties": false,
+          "properties": {
+           "field": {
+            "type": "string"
+           },
+           "value": {
+            "type": "string"
+           },
+           "values": {
+            "items": {
+             "type": "string"
+            },
+            "type": [
+             "null",
+             "array"
+            ]
+           }
+          },
+          "required": [
+           "field"
+          ],
+          "type": "object"
+         },
+         "type": [
+          "null",
+          "array"
+         ]
+        },
+        "labels": {
+         "items": {
+          "type": "string"
+         },
+         "type": [
+          "null",
+          "array"
+         ]
+        },
+        "number": {
+         "type": [
+          "null",
+          "integer"
+         ]
+        },
+        "state": {
+         "type": [
+          "null",
+          "string"
+         ]
+        },
+        "title": {
+         "type": [
+          "null",
+          "string"
+         ]
+        },
+        "updated_at": {
+         "type": [
+          "null",
+          "string"
+         ]
+        },
+        "user": {
+         "additionalProperties": false,
+         "properties": {
+          "avatar_url": {
+           "type": "string"
+          },
+          "details": {
+           "additionalProperties": false,
+           "properties": {
+            "bio": {
+             "type": "string"
+            },
+            "blog": {
+             "type": "string"
+            },
+            "company": {
+             "type": "string"
+            },
+            "created_at": {
+             "description": "Account creation time in RFC3339 format.",
+             "type": "string"
+            },
+            "email": {
+             "type": "string"
+            },
+            "followers": {
+             "type": "integer"
+            },
+            "following": {
+             "type": "integer"
+            },
+            "hireable": {
+             "type": "boolean"
+            },
+            "location": {
+             "type": "string"
+            },
+            "name": {
+             "type": "string"
+            },
+            "owned_private_repos": {
+             "type": "integer"
+            },
+            "private_gists": {
+             "type": "integer"
+            },
+            "public_gists": {
+             "type": "integer"
+            },
+            "public_repos": {
+             "type": "integer"
+            },
+            "total_private_repos": {
+             "type": "integer"
+            },
+            "twitter_username": {
+             "type": "string"
+            },
+            "updated_at": {
+             "description": "Last profile update time in RFC3339 format.",
+             "type": "string"
+            }
+           },
+           "required": [
+            "public_repos",
+            "public_gists",
+            "followers",
+            "following",
+            "created_at",
+            "updated_at"
+           ],
+           "type": [
+            "null",
+            "object"
+           ]
+          },
+          "id": {
+           "type": "integer"
+          },
+          "login": {
+           "type": "string"
+          },
+          "profile_url": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "login"
+         ],
+         "type": [
+          "null",
+          "object"
+         ]
+        }
+       },
+       "type": "object"
+      },
+      "type": [
+       "null",
+       "array"
+      ]
+     },
+     "pageInfo": {
+      "additionalProperties": false,
+      "properties": {
+       "endCursor": {
+        "type": "string"
+       },
+       "hasNextPage": {
+        "type": "boolean"
+       },
+       "hasPreviousPage": {
+        "type": "boolean"
+       },
+       "startCursor": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "hasNextPage",
+       "hasPreviousPage"
+      ],
+      "type": "object"
+     },
+     "totalCount": {
+      "type": "integer"
+     }
+    },
+    "required": [
+     "issues",
+     "totalCount",
+     "pageInfo"
+    ],
+    "type": "object"
+   }
+  }
+ ]
+}

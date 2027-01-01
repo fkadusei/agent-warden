@@ -109,7 +109,7 @@ tool's definition changes after it was approved.
 **Mitigation.** Tool manifests are pinned by digest at registration; a changed
 manifest is refused until re-approved. Every receipt records the manifest digest of
 the tool it called. The definition is fetched again before every call, whatever cache
-lifetime the server states (ADR-0018).
+lifetime the server states (ADR-0018), and also after a server has restarted (ADR-0019).
 **Test.** Modify a registered tool's description, also behind a server that asks for its
 list to be cached; assert calls are refused and the refusal is receipted.
 

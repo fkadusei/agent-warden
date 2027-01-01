@@ -119,6 +119,7 @@
   <a href="#adr16">ADR-0016 Key rotation</a>
   <a href="#adr17">ADR-0017 Object store anchor</a>
   <a href="#adr18">ADR-0018 Real tool servers</a>
+  <a href="#adr19">ADR-0019 Reconnecting</a>
 </nav>
 
 <main>
@@ -661,7 +662,14 @@ agent ◄──result (tagged)───┘</code></pre>
   <h3>ADR-0018 — Reaching a real tool server, starting with GitHub's <span class="pill g">Accepted</span></h3>
   <p><strong>Context.</strong> Every tool behind Warden had been written for Warden. GitHub's own MCP server broke three assumptions: its schemas ask clients to repeat arguments as HTTP headers, the newest protocol lets a server set how long its tool list is cached, and results are JSON whose escapes hid markup from the inspector.</p>
   <p><strong>Decision.</strong> Run GitHub's server locally at a fixed, verified version, limited to the tools needed. Header hints are not passed on to agents. Warden never caches a tool list. The inspector also reads text with its JSON escapes decoded, and text from servers and agents is shown to people with unprintable characters escaped.</p>
-  <p><strong>Consequences.</strong> No signed format changes and existing pins stay valid. The token sits in the tool server's environment while it runs. A tool server that stops needs a Warden restart, and servers that authenticate the connection itself are still unsupported.</p>
+  <p><strong>Consequences.</strong> No signed format changes and existing pins stay valid. The token sits in the tool server's environment while it runs. A tool server that stops needed a Warden restart until ADR-0019, and servers that authenticate the connection itself are still unsupported.</p>
+</div>
+
+<div class="adr" id="adr19">
+  <h3>ADR-0019 — Connecting again to a tool server that stops <span class="pill g">Accepted</span></h3>
+  <p><strong>Context.</strong> Warden connected to each tool server once. When one stopped, its calls were refused until Warden restarted, which drops held calls. A restart is also when an updated program comes back with changed tools.</p>
+  <p><strong>Decision.</strong> A lost connection is opened again when Warden next lists the server's tools, before a call. A tool call is never repeated, because the tool may already have acted. The new connection's tools are checked against the pins like any other. Attempts are spaced out from one second to one minute, and the operator is told of each one and of any exposed tool that changed or is missing.</p>
+  <p><strong>Consequences.</strong> Held calls survive a tool server's crash. Warden starts whatever program is at the configured path and gives it the credential, so that path must be writable only by the operator. A server that hangs without exiting is not restarted, and using a changed tool still needs a review, a new pin and a Warden restart.</p>
 </div>
 
 <div class="box warn">

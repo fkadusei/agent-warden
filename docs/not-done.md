@@ -33,8 +33,9 @@ revocation helps a key thief, so the root's holder should publish revocations se
 calls only, so it cannot connect to a server that wants them from the start, such as
 GitHub's hosted MCP server (ADR-0018). Locally run servers work.
 
-**Restarting a tool server.** If a locally run tool server stops, its calls are refused
-until Warden itself is restarted.
+**A tool server that hangs.** Warden connects again to a tool server that stops (ADR-0019),
+but does not notice one that keeps running without answering. Pins cover tool definitions,
+not the program behind them, which Warden starts again from the same path.
 
 ## Deliberately shallow
 

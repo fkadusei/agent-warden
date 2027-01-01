@@ -253,5 +253,23 @@ without showing it or saving it in your history:
 Then issue a task credential and call the tools as the agent, as in
 [Run Warden locally](#run-warden-locally), and answer held calls in the
 [console](#watch-it-in-a-browser). Comments appear under the account that owns the token.
-If GitHub's server stops, restart Warden. To put a real agent on it, and an issue that tries
-to take the agent over, see [A real agent on a real repository](github-run.md).
+To put a real agent on it, and an issue that tries to take the agent over, see
+[A real agent on a real repository](github-run.md).
+
+**If GitHub's server stops,** Warden starts it again at the next call and says so in its
+terminal. A call that was under way is not repeated: check on GitHub whether it acted.
+
+**To update GitHub's server,** check and unpack the new version as in step 1, and restart
+Warden. Tools whose definitions changed are refused, and Warden lists them, until you
+review and pin them as in step 4 and restart Warden. Keep the program where only you can
+write: Warden checks the tools' definitions, not the program itself.
+
+The repository's tests use GitHub's definitions recorded from v2.4.2. To compare them with
+the program you have, which needs no token:
+
+```sh
+WARDEN_LIVE_GITHUB_SERVER=/full/path/to/github-mcp-server go test -v -run TestLiveGitHub ./cmd/warden
+```
+
+With `WARDEN_LIVE_GITHUB_REPO=owner/name` and `WARDEN_SECRET_GITHUB` set too, it also lists
+that repository's issues through Warden. It changes nothing on GitHub.

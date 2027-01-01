@@ -11,6 +11,8 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -50,6 +52,7 @@ type addrs struct{ Agent, Approver string }
 
 // serve runs until ctx is done. ready, if set, is called once both listeners are up.
 func serve(ctx context.Context, cfg *config.Config, out io.Writer, ready func(addrs)) error {
+	out = &lockedWriter{w: out} // checkpoints and reconnects report from other goroutines
 	caDER, err := keyfile.ReadCertificate(cfg.Path(cfg.TLS.CACert))
 	if err != nil {
 		return err
@@ -144,6 +147,14 @@ func serve(ctx context.Context, cfg *config.Config, out io.Writer, ready func(ad
 		return err
 	}
 	toolNames = exposed.Tools
+	up.OnReconnect(func(server string, err error) {
+		if err != nil {
+			fmt.Fprintf(out, "Tool server %s stopped and could not be reached again: %v\n", server, err)
+			return
+		}
+		fmt.Fprintf(out, "Tool server %s stopped; connected to it again\n", server)
+		go reportChanges(ctx, out, up, reg, server, exposed.Tools)
+	})
 
 	agentLn, err := net.Listen("tcp", cfg.Listen)
 	if err != nil {
@@ -281,4 +292,38 @@ func newCheckpointer(st *store.Store, key composite.Signer, cfg *config.Config, 
 		return nil, fmt.Errorf("unknown key %q", kid)
 	}
 	return anchoring.New(ac)
+}
+
+// lockedWriter lets several goroutines write whole messages to w.
+type lockedWriter struct {
+	mu sync.Mutex
+	w  io.Writer
+}
+
+func (l *lockedWriter) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.w.Write(p)
+}
+
+// reportChanges tells the operator which exposed tools a server no longer offers as they
+// were reviewed. It only reports: the gateway checks the pin before every call.
+func reportChanges(ctx context.Context, out io.Writer, up *upstream.Upstream, reg *registry.Registry, server string, exposed []string) {
+	ms, err := up.Tools(ctx, server)
+	if err != nil {
+		return // reported when the next attempt to connect is made
+	}
+	offered := map[string]bool{}
+	for _, m := range ms {
+		name := server + "." + m.Name
+		offered[name] = true
+		if _, err := reg.Check(m); err != nil && slices.Contains(exposed, name) {
+			fmt.Fprintf(out, "  %s changed since it was reviewed; calls to it are refused. Review it with `warden pin --details`, pin it, and restart Warden\n", printable(m.ID()))
+		}
+	}
+	for _, name := range exposed {
+		if strings.HasPrefix(name, server+".") && !offered[name] {
+			fmt.Fprintf(out, "  %s is no longer offered\n", name)
+		}
+	}
 }

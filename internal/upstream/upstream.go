@@ -5,6 +5,9 @@
 // HTTP transport that reads them from the call's context. stdio servers receive
 // their server-wide environment credentials once, when the process starts, and
 // nothing else from Warden's environment except PATH.
+//
+// A server whose connection is lost is connected again when its tools are next listed,
+// which the gateway does before every call (ADR-0019). A tool call is never repeated.
 package upstream
 
 import (
@@ -42,10 +45,15 @@ type Server struct {
 	Command []string
 }
 
-// Upstream holds a client session per tool server. It is safe for concurrent use.
+// Upstream holds a connection per tool server. It is safe for concurrent use.
 type Upstream struct {
-	mu       sync.Mutex
-	sessions map[string]*mcp.ClientSession
+	client *mcp.Client
+	broker *broker.Broker
+	base   http.RoundTripper
+	conns  map[string]*conn // fixed once Connect returns
+
+	mu          sync.Mutex
+	onReconnect func(server string, err error)
 }
 
 type credentialsKey struct{}
@@ -73,42 +81,50 @@ func Connect(ctx context.Context, servers []Server, brk *broker.Broker, base htt
 	if base == nil {
 		base = http.DefaultTransport
 	}
-	u := &Upstream{sessions: map[string]*mcp.ClientSession{}}
-	client := mcp.NewClient(&mcp.Implementation{Name: "agent-warden", Version: "0.1.0"}, nil)
-	client.AddSendingMiddleware(neverCacheTools)
+	u := &Upstream{broker: brk, base: base, conns: map[string]*conn{}}
+	u.client = mcp.NewClient(&mcp.Implementation{Name: "agent-warden", Version: "0.1.0"}, nil)
+	u.client.AddSendingMiddleware(neverCacheTools)
 	for _, s := range servers {
-		if err := validate(s, brk, u.sessions); err != nil {
+		if err := validate(s, brk, u.conns); err != nil {
 			u.Close()
 			return nil, err
 		}
-		var transport mcp.Transport
-		if s.URL != "" {
-			transport = &mcp.StreamableClientTransport{
-				Endpoint:             s.URL,
-				HTTPClient:           &http.Client{Transport: headerTransport{base}},
-				DisableStandaloneSSE: true,
-			}
-		} else {
-			creds, err := brk.ServerCredentials(s.Name)
-			if err != nil {
-				u.Close()
-				return nil, fmt.Errorf("upstream: %s: %w", s.Name, err)
-			}
-			cmd := exec.Command(s.Command[0], s.Command[1:]...)
-			cmd.Env = []string{"PATH=" + os.Getenv("PATH")}
-			for _, c := range creds {
-				cmd.Env = append(cmd.Env, c.Name+"="+c.Value.Reveal())
-			}
-			transport = &mcp.CommandTransport{Command: cmd}
-		}
-		session, err := client.Connect(ctx, transport, nil)
+		l, err := u.open(ctx, s)
 		if err != nil {
 			u.Close()
-			return nil, fmt.Errorf("upstream: connect %s: %w", s.Name, err)
+			return nil, err
 		}
-		u.sessions[s.Name] = session
+		u.conns[s.Name] = &conn{server: s, link: l}
 	}
 	return u, nil
+}
+
+// open connects to one server, starting its process if it is a stdio server.
+func (u *Upstream) open(ctx context.Context, s Server) (*link, error) {
+	var transport mcp.Transport
+	if s.URL != "" {
+		transport = &mcp.StreamableClientTransport{
+			Endpoint:             s.URL,
+			HTTPClient:           &http.Client{Transport: headerTransport{u.base}},
+			DisableStandaloneSSE: true,
+		}
+	} else {
+		creds, err := u.broker.ServerCredentials(s.Name)
+		if err != nil {
+			return nil, fmt.Errorf("upstream: %s: %w", s.Name, err)
+		}
+		cmd := exec.Command(s.Command[0], s.Command[1:]...)
+		cmd.Env = []string{"PATH=" + os.Getenv("PATH")}
+		for _, c := range creds {
+			cmd.Env = append(cmd.Env, c.Name+"="+c.Value.Reveal())
+		}
+		transport = &mcp.CommandTransport{Command: cmd}
+	}
+	session, err := u.client.Connect(ctx, transport, nil)
+	if err != nil {
+		return nil, fmt.Errorf("upstream: connect %s: %w", s.Name, err)
+	}
+	return newLink(session), nil
 }
 
 // neverCacheTools drops the lifetime a server states for its tool list. The MCP
@@ -124,7 +140,7 @@ func neverCacheTools(next mcp.MethodHandler) mcp.MethodHandler {
 	}
 }
 
-func validate(s Server, brk *broker.Broker, existing map[string]*mcp.ClientSession) error {
+func validate(s Server, brk *broker.Broker, existing map[string]*conn) error {
 	switch {
 	case !serverNamePattern.MatchString(s.Name):
 		return fmt.Errorf("upstream: server name %q must match %s", s.Name, serverNamePattern)
@@ -148,22 +164,38 @@ func validate(s Server, brk *broker.Broker, existing map[string]*mcp.ClientSessi
 	return nil
 }
 
-func (u *Upstream) session(server string) (*mcp.ClientSession, error) {
-	u.mu.Lock()
-	defer u.mu.Unlock()
-	s := u.sessions[server]
-	if s == nil {
+func (u *Upstream) conn(server string) (*conn, error) {
+	c := u.conns[server]
+	if c == nil {
 		return nil, fmt.Errorf("upstream: unknown server %q", server)
 	}
-	return s, nil
+	return c, nil
 }
 
-// Tools lists every tool a server offers, as manifests.
+// Tools lists every tool a server offers, as manifests. If the connection to the
+// server is lost, it is opened again first.
 func (u *Upstream) Tools(ctx context.Context, server string) ([]registry.Manifest, error) {
-	s, err := u.session(server)
+	c, err := u.conn(server)
 	if err != nil {
 		return nil, err
 	}
+	l, err := u.connected(ctx, c)
+	if err != nil {
+		return nil, err
+	}
+	ms, err := list(ctx, server, l.session)
+	// A connection can turn out to be lost only when it is used. Listing changes
+	// nothing, so it is safe to repeat.
+	if err != nil && l.lostAfter(ctx, err) {
+		if l, err = u.connected(ctx, c); err != nil {
+			return nil, err
+		}
+		ms, err = list(ctx, server, l.session)
+	}
+	return ms, err
+}
+
+func list(ctx context.Context, server string, s *mcp.ClientSession) ([]registry.Manifest, error) {
 	var out []registry.Manifest
 	for t, err := range s.Tools(ctx, nil) {
 		if err != nil {
@@ -193,13 +225,20 @@ func (u *Upstream) Manifest(ctx context.Context, server, tool string) (registry.
 }
 
 // Call runs a tool. Header credentials ride on this call's HTTP request only.
+//
+// It never reconnects and never repeats a call: when a connection is lost, the tool may
+// already have acted, and a newly started server's tools have not been checked.
 func (u *Upstream) Call(ctx context.Context, server, tool string, args json.RawMessage, creds []broker.Credential) (*gateway.ToolResult, error) {
-	s, err := u.session(server)
+	c, err := u.conn(server)
 	if err != nil {
 		return nil, err
 	}
+	l := c.current()
+	if l == nil {
+		return nil, fmt.Errorf("upstream: call %s/%s: not connected", server, tool)
+	}
 	ctx = context.WithValue(ctx, credentialsKey{}, creds)
-	res, err := s.CallTool(ctx, &mcp.CallToolParams{Name: tool, Arguments: args})
+	res, err := l.session.CallTool(ctx, &mcp.CallToolParams{Name: tool, Arguments: args})
 	if err != nil {
 		return nil, fmt.Errorf("upstream: call %s/%s: %w", server, tool, err)
 	}
@@ -333,13 +372,11 @@ func normalize(v any) (any, error) {
 	return out, nil
 }
 
-// Close closes every session.
+// Close closes every connection. None is opened again afterwards.
 func (u *Upstream) Close() error {
-	u.mu.Lock()
-	defer u.mu.Unlock()
 	var errs []error
-	for name, s := range u.sessions {
-		if err := s.Close(); err != nil {
+	for name, c := range u.conns {
+		if err := c.close(); err != nil {
 			errs = append(errs, fmt.Errorf("%s: %w", name, err))
 		}
 	}

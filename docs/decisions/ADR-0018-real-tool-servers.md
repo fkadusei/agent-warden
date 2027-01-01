@@ -49,7 +49,8 @@ general:
 - No change to receipts, pins or any signed format. Existing pins stay valid.
 - The token sits in the tool server's environment while it runs, where another process
   of the same user can read it. Warden pins tool definitions, not the program behind them.
-- If the tool server stops, calls are refused until Warden is restarted.
+- If the tool server stops, calls are refused until Warden is restarted. *(Changed by
+  ADR-0019: Warden connects to it again.)*
 - Servers that authenticate the connection, such as GitHub's hosted one, remain
   unsupported.
 - GitHub does not state who wrote an issue in the form Warden reads, so all its output
