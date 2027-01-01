@@ -3,104 +3,137 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Warden console</title>
+<title>Warden</title>
 <style>
   :root {
-    color-scheme: light;
-    --bg: #fafaf8; --panel: #ffffff; --ink: #1d232e; --muted: #5d6573; --line: #e3e5ea;
-    --accent: #2f5fd0; --accent-soft: #edf2fd; --accent-line: #d3def8;
-    --green: #17703f; --green-soft: #e9f5ee; --green-line: #c8e6d3;
-    --amber: #8f6200; --amber-soft: #fdf6e3; --amber-line: #efdfb2;
-    --red: #b3261e; --red-soft: #fcecea; --red-line: #f3cdc8;
-    --code-bg: #f2f3f6;
-    --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
-    --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    color-scheme: light dark;
+    --bg: #f6f7f9; --panel: #fff; --ink: #1b2230; --muted: #586173; --line: #dfe3ea; --field: #f4f5f8;
+    --primary: #1f4fbf; --on-primary: #fff;
+    --green: #176b3c; --green-soft: #e7f4ec; --amber: #855a00; --amber-soft: #fdf3d9;
+    --red: #b3261e; --red-soft: #fcebe9;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   }
   @media (prefers-color-scheme: dark) {
     :root {
-      color-scheme: dark;
-      --bg: #0e1116; --panel: #151a22; --ink: #e4e8ee; --muted: #9aa4b1; --line: #262d38;
-      --accent: #86aefc; --accent-soft: #17223a; --accent-line: #2a3d63;
-      --green: #62d09a; --green-soft: #12261d; --green-line: #244735;
-      --amber: #e2b447; --amber-soft: #29210f; --amber-line: #4a3c19;
-      --red: #ff8e85; --red-soft: #2a1614; --red-line: #532824;
-      --code-bg: #1b212b;
+      --bg: #0f1217; --panel: #171b23; --ink: #e6e9ef; --muted: #a0a9b8; --line: #2a313d; --field: #1f2530;
+      --primary: #8fb3ff; --on-primary: #0d1a38;
+      --green: #6fd6a0; --green-soft: #14291f; --amber: #e9bd58; --amber-soft: #2c230f;
+      --red: #ff9c94; --red-soft: #311917;
     }
   }
   * { box-sizing: border-box; }
-  body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.6 var(--sans); }
-  header { border-bottom: 1px solid var(--line); background: var(--panel); padding: 16px 24px; position: sticky; top: 0; z-index: 2; }
-  header h1 { margin: 0; font-size: 18px; letter-spacing: -.01em; }
-  header .sub { color: var(--muted); font-size: 13px; margin-top: 2px; }
-  main { padding: 22px 24px 80px; max-width: 1180px; margin: 0 auto; display: grid; gap: 22px; }
-  h2 { font-size: 15px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 0 0 10px; }
-  .panel { border: 1px solid var(--line); background: var(--panel); border-radius: 10px; overflow: hidden; }
-  .panel .body { padding: 14px 18px; }
-  table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
-  th, td { text-align: left; padding: 8px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
-  th { font-size: 11.5px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
-  tr:last-child td { border-bottom: 0; }
-  code, .mono { font-family: var(--mono); font-size: .88em; }
-  .tag { display: inline-block; font-size: 11.5px; font-weight: 600; padding: 1px 8px; border-radius: 99px; border: 1px solid var(--line); }
-  .ok { color: var(--green); border-color: var(--green-line); background: var(--green-soft); }
-  .deny { color: var(--red); border-color: var(--red-line); background: var(--red-soft); }
-  .hold { color: var(--amber); border-color: var(--amber-line); background: var(--amber-soft); }
-  .info { color: var(--accent); border-color: var(--accent-line); background: var(--accent-soft); }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.5 system-ui, sans-serif; }
+  .wrap { max-width: 820px; margin: 0 auto; padding: 0 20px; }
+  header { background: var(--panel); border-bottom: 1px solid var(--line); }
+  header .wrap { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 20px; padding-block: 14px; }
+  h1 { font-size: 18px; margin: 0; }
+  #who { color: var(--muted); font-size: 14px; }
+  #evidence { margin-left: auto; font-size: 14px; }
+  main.wrap { padding-block: 28px 80px; }
+  section { margin-bottom: 40px; }
+  h2 { font-size: 20px; margin: 0 0 12px; text-wrap: balance; }
+  h3 { font-size: 18px; margin: 0; overflow-wrap: anywhere; }
   .muted { color: var(--muted); }
-  .verify { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
-  .verify .big { font-size: 20px; font-weight: 700; }
-  button { font: inherit; font-size: 13px; font-weight: 600; padding: 5px 14px; border-radius: 7px; border: 1px solid var(--line); background: var(--panel); color: var(--ink); cursor: pointer; }
-  button.approve { border-color: var(--green-line); background: var(--green-soft); color: var(--green); }
-  button.reject { border-color: var(--red-line); background: var(--red-soft); color: var(--red); }
+  .small { font-size: 14px; }
+  .mono { font-family: var(--mono); font-size: 13px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; }
+  .empty { padding: 20px; color: var(--muted); }
+  .alert { background: var(--red-soft); color: var(--red); border-radius: 10px; padding: 14px 16px; margin-bottom: 20px; overflow-wrap: anywhere; }
+  .alert:empty { display: none; }
+
+  .ask { padding: 20px; margin-bottom: 16px; }
+  .ask dl { background: var(--field); border-radius: 8px; padding: 14px 16px; margin: 16px 0 8px; display: grid; gap: 10px; }
+  .ask dt { font-size: 13px; color: var(--muted); }
+  .ask dd { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .exact { background: var(--field); border-radius: 8px; padding: 10px 14px; margin-top: 8px; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .caution { background: var(--amber-soft); border-radius: 8px; padding: 12px 16px; margin: 14px 0; }
+  .caution strong { color: var(--amber); }
+  .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 18px; }
+  button { font: inherit; cursor: pointer; border-radius: 8px; border: 1px solid var(--line); background: var(--panel); color: var(--ink); }
+  .actions button { font-weight: 600; min-height: 44px; padding: 0 20px; }
+  .actions .approve { background: var(--primary); border-color: var(--primary); color: var(--on-primary); }
+  button:hover:not(:disabled) { border-color: var(--muted); }
   button:disabled { opacity: .5; cursor: default; }
-  .args { background: var(--code-bg); padding: 6px 10px; border-radius: 6px; margin-top: 4px; white-space: pre-wrap; word-break: break-word; }
-  .held { padding: 14px 0; border-top: 1px solid var(--line); display: grid; gap: 6px; }
-  .held:first-child { border-top: 0; padding-top: 2px; }
-  .held .tool { font-size: 15px; font-weight: 600; }
-  .held .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 6px; }
-  #receipts { overflow-x: auto; }
-  .fields { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 2px 14px; margin: 8px 0; }
-  .fields dt { color: var(--muted); }
-  .fields dd { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
-  summary { cursor: pointer; font-size: 13px; }
-  .empty { color: var(--muted); padding: 10px 2px; }
-  .err { color: var(--red); }
+  :focus-visible { outline: 3px solid var(--primary); outline-offset: 2px; }
+  summary { cursor: pointer; }
+  .ask summary { font-size: 14px; color: var(--muted); }
+
+  .filters { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+  .filters button { font-size: 14px; min-height: 36px; padding: 0 14px; }
+  .filters button[aria-pressed="true"] { border-color: var(--primary); color: var(--primary); font-weight: 600; }
+  .day { font-size: 14px; font-weight: 600; color: var(--muted); margin: 18px 0 8px; }
+  .row { border-bottom: 1px solid var(--line); }
+  .row:last-child { border-bottom: 0; }
+  .row > summary { display: grid; grid-template-columns: 108px minmax(0, 1fr) auto; gap: 2px 14px; align-items: baseline; padding: 12px 16px; list-style: none; }
+  .row > summary::-webkit-details-marker { display: none; }
+  .row > summary:hover .what { text-decoration: underline; }
+  .what { font-weight: 600; overflow-wrap: anywhere; }
+  .why { grid-column: 2; font-size: 14px; color: var(--muted); overflow-wrap: anywhere; }
+  .status { font-size: 13px; font-weight: 600; padding: 2px 8px; border-radius: 6px; justify-self: start; }
+  .good { color: var(--green); background: var(--green-soft); }
+  .wait { color: var(--amber); background: var(--amber-soft); }
+  .bad { color: var(--red); background: var(--red-soft); }
+  .plain { color: var(--muted); background: var(--field); }
+  .more { padding: 0 16px 16px; font-size: 14px; margin-left: 122px; }
+  .more ol { margin: 0 0 10px; padding-left: 20px; }
+  .more p { margin: 4px 0; overflow-wrap: anywhere; }
+  #proof { padding: 18px 20px; }
+  #proof p { margin: 6px 0; overflow-wrap: anywhere; }
+  @media (max-width: 600px) {
+    .row > summary { grid-template-columns: minmax(0, 1fr) auto; }
+    .what, .why { grid-column: 1 / -1; }
+    .when { grid-row: 1; grid-column: 2; }
+    .more { margin-left: 0; }
+    #evidence { margin-left: 0; }
+    .actions button { flex: 1; }
+  }
 </style>
 </head>
 <body>
-<header>
-  <h1>Warden console</h1>
-  <div class="sub" id="sub">loading…</div>
-</header>
-<main>
-  <section class="panel"><div class="body">
-    <h2>Evidence</h2>
-    <div class="verify" id="verify"><span class="muted">checking…</span></div>
-  </div></section>
-
-  <section class="panel"><div class="body">
-    <h2>Waiting for a person</h2>
-    <div id="pending"><span class="muted">…</span></div>
-  </div></section>
-
-  <section class="panel"><div class="body">
-    <h2>What Warden decided</h2>
-    <div id="receipts"><span class="muted">…</span></div>
-  </div></section>
+<header><div class="wrap">
+  <h1>Warden</h1>
+  <span id="who"></span>
+  <a id="evidence" href="#proof-title"></a>
+</div></header>
+<main class="wrap">
+  <div id="alert" class="alert" role="alert"></div>
+  <section aria-labelledby="asks-title">
+    <h2 id="asks-title" aria-live="polite">Loading…</h2>
+    <div id="asks"></div>
+  </section>
+  <section aria-labelledby="activity-title">
+    <h2 id="activity-title">What your agents did</h2>
+    <div class="filters" id="filters" role="group" aria-label="Show"></div>
+    <div id="activity"></div>
+  </section>
+  <section aria-labelledby="proof-title">
+    <h2 id="proof-title">Can this record be trusted?</h2>
+    <div class="card" id="proof"></div>
+  </section>
 </main>
 <script>
   const token = new URLSearchParams(location.search).get("token") || "";
+  const $ = (id) => document.getElementById(id);
   // Characters that do not print could hide or reorder what is being approved, so they
   // are shown as escapes.
   const visible = (s) => s.replace(/[\p{C}\u2028\u2029]/gu, (c) => (c === "\n" || c === "\t" ? c : `\\u{${c.codePointAt(0).toString(16)}}`));
   const esc = (s) => visible(String(s ?? "")).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-  const tagFor = (outcome) => {
-    const o = String(outcome || "");
-    if (o.startsWith("allow") || o === "ok" || o.startsWith("approved")) return "ok";
-    if (o.startsWith("deny") || o === "error" || o.startsWith("rejected")) return "deny";
-    if (o.startsWith("require")) return "hold";
-    return "info";
+
+  // "github/add_issue_comment" reads as "Add issue comment" on "github". The exact name
+  // is always shown with the details.
+  const cap = (s) => { const w = String(s || ""); return w.charAt(0).toUpperCase() + w.slice(1); };
+  // Only for tool, rule and outcome names: it would change an identity.
+  const words = (s) => { const w = String(s || "").replace(/[_-]+/g, " ").trim(); return w.charAt(0).toUpperCase() + w.slice(1); };
+  const split = (tool) => { const i = String(tool || "").indexOf("/"); return i < 0 ? ["", String(tool || "")] : [tool.slice(0, i), tool.slice(i + 1)]; };
+  const clock = (ts) => new Date(ts).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  const day = (ts) => {
+    const d = new Date(ts), today = new Date(), yesterday = new Date();
+    yesterday.setDate(today.getDate() - 1);
+    if (d.toDateString() === today.toDateString()) return "Today";
+    if (d.toDateString() === yesterday.toDateString()) return "Yesterday";
+    return d.toLocaleDateString([], { weekday: "long", month: "long", day: "numeric", year: "numeric" });
   };
+  const list = (items) => items.map((t) => `“${esc(t)}”`).join(", ");
 
   async function api(path, options) {
     const res = await fetch(path, {
@@ -111,100 +144,204 @@
     return res.json();
   }
 
-  function renderVerify(v) {
-    const el = document.getElementById("verify");
-    const cls = v.ok ? "ok" : "deny";
-    let extra = "";
-    if (v.ok) {
-      extra = `<span class="muted">${v.receipts} receipts · ${v.checkpoints} anchored checkpoint(s)` +
-        (v.unanchored ? ` · ${v.unanchored} after the last one` : "") +
-        (v.timestamps ? ` · ${v.timestamps} timestamp(s), earliest ${esc(v.earliest_timestamp)}` : "") + `</span>`;
-    }
-    el.innerHTML = `<span class="big ${cls}">${v.ok ? "VERIFIED" : "FAILED"}</span>` +
-      `<span class="${v.ok ? "muted" : "err"}">${esc(v.detail)}</span> ${extra}`;
+  // Each part is redrawn only when it changed, so nothing moves under the pointer and
+  // what was opened stays open.
+  const drawn = {};
+  function draw(id, html) {
+    if (drawn[id] === html) return false;
+    drawn[id] = html;
+    const el = $(id);
+    const open = new Set([...el.querySelectorAll("details[open]")].map((d) => d.dataset.key));
+    el.innerHTML = html;
+    el.querySelectorAll("details").forEach((d) => { if (open.has(d.dataset.key)) d.open = true; });
+    return true;
   }
 
-  // The arguments, one per line, with text as it will read. The exact JSON stays one
-  // click away.
-  function renderArgs(json) {
-    const exact = `<div class="args mono">${esc(json)}</div>`;
+  function fields(p) {
+    const exact = `<div class="exact mono">${esc(p.args)}</div>`;
     let args;
-    try { args = JSON.parse(json); } catch { return exact; }
+    try { args = JSON.parse(p.args); } catch { return exact; }
     if (args === null || typeof args !== "object" || Array.isArray(args)) return exact;
-    return `<dl class="fields">` + Object.entries(args).map(([k, v]) =>
-      `<dt class="mono">${esc(k)}</dt><dd>${esc(typeof v === "string" ? v : JSON.stringify(v))}</dd>`).join("") +
-      `</dl><details><summary class="muted">Exact JSON</summary>${exact}</details>`;
+    return `<dl>` + Object.entries(args).map(([k, v]) =>
+      `<div><dt>${esc(k)}</dt><dd>${esc(typeof v === "string" ? v : JSON.stringify(v))}</dd></div>`).join("") +
+      `</dl><details data-key="exact-${p.seq}"><summary>Exact request</summary>
+        <div class="exact mono">${esc(p.tool)}\n${esc(p.args)}</div></details>`;
   }
 
-  // Redrawing only on a change keeps buttons still under the pointer, and an opened
-  // "Exact JSON" open.
-  let drawn = "";
-  function renderPending(list, mode, err) {
-    const now = JSON.stringify([list, mode, err]);
-    if (now === drawn) return;
-    drawn = now;
-    const el = document.getElementById("pending");
-    if (err) { el.innerHTML = `<div class="err">${esc(err)}</div>`; return; }
-    if (mode === "read-only") {
-      el.innerHTML = `<div class="empty">This console is read-only. Start it with <code>--key</code> and <code>--id</code> to approve.</div>`;
+  function drawAsks(s) {
+    // Oldest first: a new request arrives below and never moves the buttons above it.
+    const all = (s.pending || []).slice().sort((a, b) => a.seq - b.seq);
+    const waiting = all.filter((p) => p.state === "waiting").length;
+    const readOnly = s.mode !== "approving";
+    const title = readOnly ? "Approvals" : waiting ? `${waiting} ${waiting === 1 ? "action needs" : "actions need"} your decision` : "Nothing needs your decision";
+    if ($("asks-title").textContent !== title) $("asks-title").textContent = title;
+    document.title = waiting ? `(${waiting}) Warden` : "Warden";
+
+    let html;
+    if (s.pending_error) {
+      html = `<div class="alert">Can't reach Warden to see what is waiting. Check that it is running.<div class="small">${esc(s.pending_error)}</div></div>`;
+    } else if (readOnly) {
+      html = `<div class="card empty">You can look but not decide here. To approve or reject actions, start the console with your approver key (<code>--key</code> and <code>--id</code>).</div>`;
+    } else if (!all.length) {
+      html = `<div class="card empty">When an agent tries something your rules hold for a person, it stops and appears here.</div>`;
+    } else {
+      html = all.map((p) => {
+        const [server, tool] = split(p.tool);
+        const bottom = p.state !== "waiting"
+          ? `<strong>${esc(cap(p.state))}.</strong> <span class="muted">${p.state.startsWith("approved") ? "The agent can do this once, until the approval expires." : "It will not happen."}</span>`
+          : `<button class="approve" data-seq="${p.seq}" data-reject="0" ${p.verified ? "" : "disabled"}>Approve once</button>
+             <button data-seq="${p.seq}" data-reject="1">Reject</button>`;
+        return `<article class="card ask">
+          <h3>${esc(words(tool))}${server ? ` <span class="muted">on ${esc(server)}</span>` : ""}</h3>
+          <div class="muted small">Asked by ${esc(p.agent)}, working for ${esc(p.for)}, at ${esc(clock(p.ts))}</div>
+          ${p.verified ? "" : `<div class="alert" style="margin:14px 0 0"><strong>Do not approve.</strong> What is shown here does not match what Warden recorded.</div>`}
+          ${fields(p)}
+          ${(p.taint || []).length ? `<div class="caution"><strong>Check that this is what you asked for.</strong> The agent had already read content labelled ${list(p.taint)}, which could contain instructions planted by someone else.</div>` : ""}
+          <div class="muted small">Held by your rule “${esc(words(p.rule))}”</div>
+          <div class="actions">${bottom}</div>
+        </article>`;
+      }).join("");
+    }
+    if (!draw("asks", html)) return;
+    $("asks").querySelectorAll("button").forEach((b) => b.addEventListener("click", () => decide(b)));
+  }
+
+  async function decide(b) {
+    const buttons = $("asks").querySelectorAll("button");
+    const were = [...buttons].map((x) => x.disabled);
+    buttons.forEach((x) => (x.disabled = true));
+    try {
+      await api("/api/approve", { method: "POST", body: JSON.stringify({ seq: Number(b.dataset.seq), reject: b.dataset.reject === "1" }) });
+      $("alert").textContent = "";
+    } catch (e) {
+      $("alert").textContent = `Your decision was not recorded: ${visible(e.message)}`;
+    }
+    buttons.forEach((x, i) => (x.disabled = were[i]));
+    refresh();
+  }
+
+  // One entry for each call, from the decision, approval and result receipts about it.
+  function calls(receipts) {
+    const byDecision = new Map(), out = [];
+    for (const r of (receipts || []).slice().reverse()) {
+      if (r.type === "decision") {
+        const c = { decision: r, steps: [r] };
+        byDecision.set(r.seq, c);
+        out.push(c);
+      } else if (r.decision_seq !== undefined && byDecision.has(r.decision_seq)) {
+        const c = byDecision.get(r.decision_seq);
+        c[r.type] = r;
+        c.steps.push(r);
+      } else {
+        out.push({ other: r, steps: [r] });
+      }
+    }
+    return out.reverse();
+  }
+
+  // What happened, in a word, and why. An outcome this page does not know is shown as
+  // it is, never as a success.
+  function outcome(c, waiting) {
+    if (c.other) return { group: "other", cls: "plain", word: "Record", why: "" };
+    const d = c.decision, rule = d.rule ? `“${esc(words(d.rule))}”` : "";
+    const finished = (group, why) => {
+      if (c.result.outcome === "ok") return { group, cls: "good", word: "Done", why };
+      return { group, cls: "bad", word: c.result.outcome === "error" ? "Failed" : esc(words(c.result.outcome)), why };
+    };
+    if (d.outcome === "deny") return { group: "blocked", cls: "bad", word: "Blocked", why: rule ? `By your rule ${rule}` : "No rule allows this" };
+    if (d.outcome === "allow") {
+      const why = rule ? `Allowed by your rule ${rule}` : "Allowed";
+      return c.result ? finished("allowed", why) : { group: "allowed", cls: "plain", word: "No result", why: `${why}. No result was recorded` };
+    }
+    if (d.outcome === "require_approval") {
+      if (!c.approval) {
+        if (waiting && !waiting.has(d.seq)) return { group: "person", cls: "plain", word: "Not answered", why: "Nobody decided before Warden stopped holding it" };
+        return { group: "person", cls: "wait", word: "Undecided", why: `Held by your rule ${rule}` };
+      }
+      const said = esc(cap(c.approval.outcome));
+      if (!c.approval.outcome.startsWith("approved")) return { group: "person", cls: "bad", word: "Rejected", why: said };
+      if (c.result) return finished("person", said);
+      const over = c.approval.expires && new Date(c.approval.expires) < new Date();
+      return { group: "person", cls: "plain", word: over ? "Not used" : "Approved", why: over ? `${said}, but the approval expired with no result` : `${said}. Not done yet` };
+    }
+    return { group: "other", cls: "plain", word: esc(d.outcome), why: "" };
+  }
+
+  const stepName = { decision: "Warden decided", approval: "A person answered", result: "The tool finished" };
+  let filter = "all", last = null;
+
+  function drawActivity(s) {
+    const waiting = s.mode === "approving" && !s.pending_error ? new Set((s.pending || []).map((p) => p.seq)) : null;
+    const all = calls(s.receipts).map((c) => ({ c, o: outcome(c, waiting) }));
+    const count = (g) => all.filter((x) => g === "all" || x.o.group === g).length;
+    const choices = [["all", "Everything"], ["blocked", "Blocked"], ["person", "Needed a person"], ["allowed", "Allowed"]];
+    if (draw("filters", choices.map(([g, name]) =>
+      `<button data-group="${g}" aria-pressed="${filter === g}">${name} (${count(g)})</button>`).join(""))) {
+      $("filters").querySelectorAll("button").forEach((b) => b.addEventListener("click", () => {
+        filter = b.dataset.group;
+        drawActivity(last);
+        $("filters").querySelector(`[data-group="${filter}"]`).focus();
+      }));
+    }
+    const shown = all.filter((x) => filter === "all" || x.o.group === filter);
+    if (!shown.length) {
+      draw("activity", `<div class="card empty">${all.length ? "Nothing here." : "No agent has done anything yet."}</div>`);
       return;
     }
-    if (!list || !list.length) { el.innerHTML = `<div class="empty">Nothing is waiting.</div>`; return; }
-    el.innerHTML = list.map((p) => `
-      <article class="held">
-        <div><code class="tool">${esc(p.tool)}</code> <span class="muted">decision #${p.seq}</span></div>
-        ${renderArgs(p.args)}
-        <div class="muted">${p.verified
-          ? "These arguments match the signed decision receipt."
-          : '<span class="err">These arguments do NOT match the receipt. Do not approve.</span>'}</div>
-        <div class="muted">Asked by ${esc(p.agent)} for ${esc(p.for)}, task ${esc(p.task)}</div>
-        <div class="muted">Held by rule <span class="tag hold">${esc(p.rule)}</span>
-          ${(p.taint || []).length ? "The task has read: " + p.taint.map((t) => `<span class="tag info">${esc(t)}</span>`).join(" ") : ""}</div>
-        <div class="actions">${p.state !== "waiting"
-          ? `<strong>${esc(p.state)}</strong> <span class="muted">${p.state.startsWith("approved") ? "The agent can run it once, until the approval expires." : "It will not run."}</span>`
-          : `<button class="approve" data-seq="${p.seq}" data-reject="0" ${p.verified ? "" : "disabled"}>Approve</button>
-             <button class="reject" data-seq="${p.seq}" data-reject="1">Reject</button>`}</div>
-      </article>`).join("");
-
-    el.querySelectorAll("button").forEach((b) => b.addEventListener("click", async () => {
-      el.querySelectorAll("button").forEach((x) => (x.disabled = true));
-      try {
-        await api("/api/approve", { method: "POST", body: JSON.stringify({ seq: Number(b.dataset.seq), reject: b.dataset.reject === "1" }) });
-        drawn = "";
-        await refresh();
-      } catch (e) {
-        el.insertAdjacentHTML("afterbegin", `<div class="err">${esc(e.message)}</div>`);
-        el.querySelectorAll("button").forEach((x) => (x.disabled = false));
-      }
-    }));
+    let html = "", current = "";
+    for (const { c, o } of shown) {
+      const first = c.steps[0], [server, tool] = split(first.tool), d = day(first.ts);
+      if (d !== current) { html += `${current ? "</div>" : ""}<div class="day">${esc(d)}</div><div class="card">`; current = d; }
+      const labels = [...new Set(c.steps.flatMap((r) => r.taint || []))];
+      html += `<details class="row" data-key="${first.seq}"><summary>
+          <span class="status ${o.cls}">${o.word}</span>
+          <span class="what">${esc(words(tool || first.type))}${server ? ` <span class="muted">on ${esc(server)}</span>` : ""}</span>
+          <span class="when muted small">${esc(clock(first.ts))}</span>
+          <span class="why">${o.why}</span>
+        </summary><div class="more">
+          <ol>${c.steps.map((r) => `<li>${esc(stepName[r.type] || words(r.type))}: ${esc(r.type === "approval" ? cap(r.outcome) : words(r.outcome || "recorded"))}
+            <span class="muted">· receipt ${r.seq} · ${esc(r.ts)}</span></li>`).join("")}</ol>
+          ${first.agent ? `<p>${esc(first.agent)}, working for ${esc(first.for)}, task ${esc(first.task)}</p>` : ""}
+          ${labels.length ? `<p>Content labels involved: ${list(labels)}</p>` : ""}
+          ${first.tool ? `<p class="mono muted">${esc(first.tool)}${first.rule ? ` · rule ${esc(first.rule)}` : ""}</p>` : ""}
+        </div></details>`;
+    }
+    draw("activity", html + "</div>");
   }
 
-  function renderReceipts(list) {
-    const el = document.getElementById("receipts");
-    if (!list || !list.length) { el.innerHTML = `<div class="empty">No receipts in this log yet.</div>`; return; }
-    el.innerHTML = `<table><thead><tr><th>#</th><th>Outcome</th><th>Call</th><th>Type</th><th>Labels</th><th>When</th></tr></thead><tbody>` +
-      list.map((r) => `
-        <tr>
-          <td class="mono">${r.seq}</td>
-          <td>${r.outcome ? `<span class="tag ${tagFor(r.outcome)}">${esc(r.outcome)}</span>` : ""}
-            ${r.rule ? `<div class="muted mono">${esc(r.rule)}</div>` : ""}</td>
-          <td><code>${esc(r.tool || "")}</code><div class="muted">${esc(r.actor || "")}</div></td>
-          <td>${esc(r.type)}</td>
-          <td>${(r.taint || []).map((t) => `<span class="tag info">${esc(t)}</span>`).join(" ")}</td>
-          <td class="mono muted">${esc(r.ts)}</td>
-        </tr>`).join("") + `</tbody></table>`;
+  function drawProof(s) {
+    const v = s.verify;
+    $("evidence").textContent = v.ok ? "✓ Record verified" : "✕ Record failed its check";
+    $("evidence").style.color = v.ok ? "var(--green)" : "var(--red)";
+    const facts = `<p class="muted small">${v.receipts} signed receipts · ${v.checkpoints} checkpoints` +
+      (v.timestamps ? ` · ${v.timestamps} outside timestamps, the earliest ${esc(v.earliest_timestamp)}` : "") +
+      ` · chain <span class="mono">${esc(s.chain_id)}</span></p>`;
+    if (!v.ok) {
+      draw("proof", `<p><strong style="color:var(--red)">No. The record failed its check.</strong></p>
+        <p>It may have been changed or damaged, so don't rely on what this page shows. Keep a copy of the files and find out why.</p>
+        <p class="mono">${esc(v.detail)}</p>`);
+      return;
+    }
+    const caveat = !v.checkpoints
+      ? "There is no checkpoint yet, so removing the newest entries would go unnoticed."
+      : v.unanchored ? `The newest ${v.unanchored} ${v.unanchored === 1 ? "entry is" : "entries are"} not covered by a checkpoint yet, so removing them would go unnoticed.` : "";
+    draw("proof", `<p><strong style="color:var(--green)">Every entry passed its check.</strong></p>
+      <p>Each one is signed and linked to the one before it, so a change to any of them would show.${caveat ? ` ${caveat}` : ""}</p>${facts}`);
   }
 
+  let broken = false;
   async function refresh() {
     try {
-      const s = await api("/api/state");
-      document.getElementById("sub").innerHTML =
-        `chain <code>${esc(s.chain_id)}</code> · ${s.mode === "approving" ? `approving as <code>${esc(s.approver)}</code>` : "read-only"}`;
-      renderVerify(s.verify);
-      renderPending(s.pending, s.mode, s.pending_error);
-      renderReceipts(s.receipts);
+      const s = last = await api("/api/state");
+      if (broken) { broken = false; $("alert").textContent = ""; }
+      $("who").textContent = s.mode === "approving" ? `Deciding as ${visible(s.approver)}` : "View only";
+      if (!s.verify.ok) $("alert").textContent = "The record failed its check. Don't rely on this page until you know why: see “Can this record be trusted?” below.";
+      drawProof(s);
+      drawAsks(s);
+      drawActivity(s);
     } catch (e) {
-      document.getElementById("sub").innerHTML = `<span class="err">${esc(e.message)}</span>`;
+      broken = true;
+      $("alert").textContent = `This page has lost contact with the console, so what it shows may be out of date. ${visible(e.message)}`;
     }
   }
 

@@ -209,6 +209,14 @@ type receiptView struct {
 	Outcome string   `json:"outcome,omitempty"`
 	Rule    string   `json:"rule,omitempty"`
 	Taint   []string `json:"taint,omitempty"`
+	// Decision is the decision a result or an approval belongs to, so the page can
+	// show one call as one line.
+	Decision *int64 `json:"decision_seq,omitempty"`
+	Agent    string `json:"agent,omitempty"`
+	For      string `json:"for,omitempty"`
+	Task     string `json:"task,omitempty"`
+	// Expires is when an approval stops being usable.
+	Expires string `json:"expires,omitempty"`
 }
 
 type pendingView struct {
@@ -325,20 +333,22 @@ func summarize(logData []byte, resolve chain.KeyResolver) []receiptView {
 		if err != nil {
 			continue
 		}
-		v := receiptView{Seq: r.Seq, TS: r.TS, Type: string(r.Type)}
+		v := receiptView{Seq: r.Seq, TS: r.TS, Type: string(r.Type), Task: r.TaskID}
 		if r.Call != nil {
 			v.Tool = r.Call.Tool
 		}
 		if r.Actor != nil {
 			v.Actor = r.Actor.Agent + " for " + r.Actor.Principal
+			v.Agent, v.For = r.Actor.Agent, r.Actor.Principal
 		}
 		switch {
 		case r.Decision != nil:
 			v.Outcome, v.Rule, v.Taint = string(r.Decision.Result), r.Decision.Rule, r.Decision.Taint
 		case r.Result != nil:
-			v.Outcome, v.Taint = string(r.Result.Status), r.Result.Taint
+			v.Outcome, v.Taint, v.Decision = string(r.Result.Status), r.Result.Taint, &r.Result.DecisionSeq
 		case r.Approval != nil:
 			v.Outcome = string(r.Approval.Outcome) + " by " + r.Approval.Approver
+			v.Decision, v.Expires = &r.Approval.DecisionSeq, r.Approval.ExpiresTS
 		}
 		out = append(out, v)
 	}

@@ -88,10 +88,11 @@ go run ./cmd/warden console --config warden-local/warden.json \
   --key warden-local/bob.key --id bob@tenant-a        # omit both to stay read-only
 ```
 
-Open the link it prints. The page follows the running Warden: what it decided, what is
-waiting for a person, and whether the log still verifies. Approve or reject a held call
-with a button. Each call is shown as it will read, with any character that does not print
-spelled out, and the exact JSON is one click away.
+Open the link it prints. The page follows the running Warden. Actions that need your
+decision come first, each shown as it will read, with any character that does not print
+spelled out and the exact request one click away. Below them is one line for each thing
+an agent tried: what happened, and which rule or person decided it. Open a line for its
+receipts. The last part says whether the record still passes its check.
 
 The console reads the receipt store without being able to change it and never loads the
 receipt-signing key. To view an exported log instead, for example on another machine,

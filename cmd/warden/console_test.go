@@ -131,6 +131,10 @@ func TestConsoleStateShowsReceiptsAndVerifies(t *testing.T) {
 	if got.Receipts[1].Tool != "payments/refund" || !strings.Contains(got.Receipts[1].Actor, "alice@tenant-a") {
 		t.Fatalf("decision view %+v", got.Receipts[1])
 	}
+	// The page shows one call as one line, so a result names its decision.
+	if d := got.Receipts[0].Decision; d == nil || *d != 0 || got.Receipts[1].Decision != nil {
+		t.Fatalf("the result does not name decision 0: %+v", got.Receipts[0])
+	}
 	if len(got.Pending) != 0 {
 		t.Fatalf("read-only console listed %d pending calls", len(got.Pending))
 	}
