@@ -25,10 +25,9 @@ email. That leaves two questions most setups cannot answer.
 The agent never touches a tool directly. It proposes a call, and Warden decides.
 
 ```mermaid
-flowchart LR
+flowchart TB
   A["AI agent<br/>(untrusted)"] -- proposes a call --> W
   subgraph W["Agent Warden"]
-    direction LR
     C["Check identity,<br/>tool and arguments"] --> P["Apply<br/>policy"] --> R["Write signed<br/>receipt"] --> H["Human approval<br/>if required"]
   end
   H -- runs the call --> T["Tools<br/>(email, payments, CRM)"]
@@ -130,6 +129,10 @@ uv run --project agent pytest    # the Python agent and benchmark harness
 
 The gateway and verifier are Go; the demo agent and benchmark harness are Python. CI also
 runs static analysis, a vulnerability check, a secret scan and 15 fuzz targets.
+
+## Security
+
+Found a way around Warden? Please report it privately: see [SECURITY.md](SECURITY.md).
 
 ## License
 
