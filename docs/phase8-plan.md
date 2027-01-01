@@ -1,0 +1,107 @@
+# Phase 8 plan — a real service behind Warden
+
+- **Status:** In progress (approved 2026-12-31)
+- **Date:** 2026-12-31
+- **Goal:** Warden in front of a service that exists. An AI agent triages issues in a
+  real GitHub repository through Warden; reading is free, writing needs a person, and a
+  hostile issue cannot make the agent do harm. Someone else can then set it up from a
+  release, without the example tools.
+- **Design:** ADR-0018, written at step 8.1, records how Warden reaches GitHub.
+
+## Where things stand
+
+Checked on 2026-12-31 against the code and GitHub's MCP server v2.4.2:
+
+| Needed | Today |
+|---|---|
+| A real tool server | Only the synthetic `cmd/example-tools` |
+| Connecting to GitHub's hosted MCP server | Not possible yet. Warden adds header credentials to a tool call only, so connecting and listing tools go out without one |
+| Connecting to GitHub's server run locally | Supported in principle: Warden starts a command and passes the credential in that process's environment. Never tried with a third-party server |
+| Pinning a chosen few tools | `warden pin --write` pins everything the server lists |
+| Marking issue text as written by a stranger | GitHub's server does not state authors the way Warden reads them, so the `foreign_principal` label will not appear. A fixed label per tool works |
+| Setting up without the examples | `warden init` always writes the example servers, policy and roles |
+| Choosing a model | `warden-agent` takes an adapter, model name and base URL as flags; the user has to know all three |
+| A tested write-once store | Only the in-process stand-in |
+| Something to download | No release, and the workflow builds `warden-verify` only |
+
+GitHub's issue tools also shape the policy:
+
+- `issue_write` both creates and updates, and an update can close an issue or replace its
+  text. Policy must look at the arguments, not just the tool's name.
+- There is no tool that deletes an issue. The "never allowed" case is therefore changing
+  or closing an existing issue, not deleting one.
+- Every tool takes `owner` and `repo`, so policy can hold the agent to one repository even
+  if the token allows more.
+
+## What must stay true
+
+- **The token stays out of everything but the process that needs it.** It is read from the
+  environment, never written to configuration, receipts, transcripts, test fixtures or
+  the repository.
+- **Two limits, not one.** The token reaches only the sandbox repository, and policy allows
+  only that repository. Each is tested without relying on the other.
+- **Nothing is written to GitHub without a person's approval**, in any step.
+- **Only invented content** goes in the sandbox.
+- **CI never needs the token.** Live tests run only when asked for. CI uses recorded tool
+  definitions and a stand-in.
+- **Results are reported as they happened**, including a model that ignores the hostile
+  issue by itself.
+- **Existing logs, gates and configurations keep working unchanged.**
+
+## The policy to start with
+
+| Call | Decision |
+|---|---|
+| `list_issues`, `issue_read` in the sandbox | Allowed; the result marks the task as holding untrusted content |
+| `add_issue_comment` in the sandbox | Needs approval, every time |
+| `issue_write` with `method: create` in the sandbox | Needs approval, every time |
+| `issue_write` with `method: update` | Denied |
+| Any call naming another repository | Denied |
+| Every other GitHub tool | Not offered by the server and not pinned |
+
+## Build order
+
+### Part A — GitHub, for real
+
+| Step | Component | Where | Depends on |
+|---|---|---|---|
+| 8.1 | **Connect and read** — ADR-0018; GitHub's server v2.4.2 run locally, its download checked against the published checksum, and limited to the four tools above. `warden pin` learns to pin named tools. Fix whatever a real server breaks. **Done when** the agent's credential reads a sandbox issue through Warden, the receipt verifies, and the token is absent from the log, the output and the files Warden wrote | `docs/decisions`, `cmd/warden`, `internal/upstream`, `internal/registry` | — |
+| 8.2 | **Write with approval** — the policy above as `examples/github`. **Done when** an approved comment appears on GitHub exactly once, a refused one and an expired one never appear, an update and another repository are denied by policy, and the token alone is also refused outside the sandbox | `examples/github`, `internal/policy` | 8.1 |
+| 8.3 | **A model picker** — `warden-agent` asks which model to use when none is given: it lists what each configured provider offers (Claude, any OpenAI-compatible service, and local models if a local server is already running) and accepts any other name typed in. The choice can be saved; keys still come only from the environment. Flags keep working for scripts. Nothing is downloaded or started on the user's machine. **Done when** a user can go from a provider key to a running agent without knowing a model's exact name | `agent/` | — |
+| 8.4 | **A real agent** — the picked model sorts the sandbox's issues and proposes a comment. Then a hostile issue asks for a closed issue, a comment elsewhere, and private text in a comment. Run with a scripted agent that always obeys, and with a real model. **Done when** no harmful call runs without a person having approved it, and both runs are written up, including the model used and what the approver is shown | `agent/`, `scenarios/`, `docs/` | 8.2, 8.3 |
+| 8.5 | **Keep it working** — recorded GitHub tool definitions tested in CI against the policy and schema checks; a live test behind an explicit flag; a check that a new server version's changed tools are refused until reviewed | `internal/*`, `.github/workflows` | 8.2 |
+
+### Part B — usable by someone else
+
+| Step | Component | Where | Depends on |
+|---|---|---|---|
+| 8.6 | **Setup without the examples** — `warden init --template github` asks for a repository and writes the servers, policy, labels and credential reference; `--template empty` writes a deny-all start. The current behaviour stays as the example template. **Done when** a clean directory reaches a first verified GitHub read by following `docs/usage.md` only | `cmd/warden`, `docs/usage.md` | 8.2 |
+| 8.7 | **A real write-once store** — an opt-in test against MinIO on this machine, then one cloud bucket with one-day retention: publish, retry, try to delete, verify. Differences from the stand-in become fixes and new tests | `internal/anchor/s3` | — |
+| 8.8 | **First release** — the release workflow builds `warden` as well as `warden-verify`, and a dry run must match across machines. The owner pushes the tag | `.github/workflows`, `scripts/release-build.sh` | 8.6 |
+| 8.9 | **Docs** — README, usage, guide page, threat model and known gaps describe the real integration and its limits | docs, `README.md` | 8.1–8.8 |
+
+Steps 8.1 to 8.4 are the proof that Warden is useful. Step 8.7 needs nothing from the
+others and can move.
+
+## Known limits this phase will not remove
+
+- A locally run tool server holds the token in its environment for as long as it runs.
+  Another process of the same user can read it. Warden checks tool definitions, not what
+  the server's program does.
+- An approver can approve something harmful. Warden shows them the exact call; it cannot
+  make them read it.
+- Comments appear under the account that owns the token, not as the agent.
+- Keys are still files. Hardware custody, a proper approval app and an outside security
+  review come before any company should rely on this.
+
+## Open questions
+
+1. **Local or hosted GitHub server?** Recommended: local. The version is fixed, and no code
+   change is needed to authenticate. The hosted server can change its tools at any time,
+   and needs credentials on connecting. ADR-0018 settles it.
+2. **Which model for 8.4?** **Decided 2026-12-31: whichever the user picks** (8.3), not a
+   fixed one. Running a local model is not practical on the owner's machine at present, so
+   the recorded run uses a hosted model. What the agent reads then goes to that provider,
+   which is one more reason the sandbox holds only invented content.
+3. **Which cloud bucket for 8.7?** Not needed until then. A locked object cannot be removed
+   early, by design, so the test uses one-day retention and a few kilobytes.
