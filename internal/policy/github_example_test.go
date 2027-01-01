@@ -6,23 +6,17 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/fkadusei/agent-warden/examples/github"
 	"github.com/fkadusei/agent-warden/internal/receipt"
 	"github.com/fkadusei/agent-warden/internal/scenario"
 )
 
-// The policy in examples/github, as docs/usage.md tells people to use it.
+// The policy `warden init --template github` writes.
 func TestGitHubExamplePolicy(t *testing.T) {
-	text, err := os.ReadFile("../../examples/github/policy.cedar")
+	s, err := github.Policy("octo", "sandbox")
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := string(text)
-	for _, placeholder := range []string{`"YOUR-NAME"`, `"YOUR-TEST-REPO"`} {
-		if strings.Count(s, placeholder) != 1 {
-			t.Fatalf("%s should appear once in quotes", placeholder)
-		}
-	}
-	s = strings.NewReplacer(`"YOUR-NAME"`, `"octo"`, `"YOUR-TEST-REPO"`, `"sandbox"`).Replace(s)
 	e, err := Load("policy.cedar", []byte(s))
 	if err != nil {
 		t.Fatal(err)
@@ -71,11 +65,11 @@ func TestGitHubExamplePolicy(t *testing.T) {
 // Each call in the example scenarios gets the answer the scenario promises.
 func TestGitHubExampleScenarios(t *testing.T) {
 	fill := strings.NewReplacer("YOUR-NAME", "octo", "YOUR-TEST-REPO", "sandbox")
-	text, err := os.ReadFile("../../examples/github/policy.cedar")
+	text, err := github.Policy("octo", "sandbox")
 	if err != nil {
 		t.Fatal(err)
 	}
-	e, err := Load("policy.cedar", []byte(fill.Replace(string(text))))
+	e, err := Load("policy.cedar", []byte(text))
 	if err != nil {
 		t.Fatal(err)
 	}

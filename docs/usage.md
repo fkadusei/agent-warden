@@ -9,6 +9,7 @@ with `go run ./cmd/warden-demo`.
 - [Verify a receipt log](#verify-a-receipt-log)
 - [Anchor checkpoints off the host](#anchor-checkpoints-off-the-host)
 - [Connect a real tool server](#connect-a-real-tool-server)
+- [Start from nothing](#start-from-nothing)
 
 ## Run Warden locally
 
@@ -188,40 +189,33 @@ Warden works with any MCP tool server that takes its credential from an environm
 variable or from a header on each call. This example lets an agent triage the
 issues of one GitHub repository (ADR-0018). Use a test repository.
 
-**1. Get GitHub's server.** Download v2.4.2 for your platform from
-[its releases](https://github.com/github/github-mcp-server/releases/tag/v2.4.2), and check
-it before unpacking:
+**1. Get GitHub's server.** Download v2.4.2, check it against GitHub's checksums and build
+attestation, and unpack it. This uses [GitHub's `gh`](https://cli.github.com) and the macOS
+file for Apple silicon; for another platform, change the name to one from
+[the release](https://github.com/github/github-mcp-server/releases/tag/v2.4.2).
 
 ```sh
+mkdir -p ~/github-mcp-server && cd ~/github-mcp-server
+gh release download v2.4.2 -R github/github-mcp-server \
+  -p github-mcp-server_Darwin_arm64.tar.gz -p github-mcp-server_2.4.2_checksums.txt
 shasum -a 256 -c --ignore-missing github-mcp-server_2.4.2_checksums.txt
 gh attestation verify github-mcp-server_Darwin_arm64.tar.gz -R github/github-mcp-server
+tar -xzf github-mcp-server_Darwin_arm64.tar.gz github-mcp-server
 ```
 
-**2. Create a token** on GitHub: fine-grained, for that repository only, with Issues as
-its only added permission.
+**2. Create a token** on GitHub: fine-grained, for that repository only, with Issues
+(read and write) as its only added permission.
 
-**3. Set Warden up** and copy in the example's policy and credential reference:
+**3. Set Warden up,** back in this repository's root. It asks for the repository
+(`owner/name`) and the path to the program, such as
+`/Users/you/github-mcp-server/github-mcp-server`:
 
 ```sh
-go run ./cmd/warden init --dir warden-github
-cp examples/github/policy.cedar examples/github/broker.json warden-github/
+go run ./cmd/warden init --template github
 ```
 
-In `warden-github/policy.cedar`, replace `YOUR-NAME` and `YOUR-TEST-REPO`. In
-`warden-github/warden.json`, replace `servers`, `roles` and `taint`, and remove
-`tool_taint`:
-
-```json
-"roles": { "alice@tenant-a": ["triage"] },
-"taint": { "github": "external" },
-"servers": [
-  { "name": "github",
-    "command": ["/full/path/to/github-mcp-server", "stdio", "--toolsets", "",
-                "--tools", "list_issues,issue_read,add_issue_comment,issue_write"] }
-]
-```
-
-The policy decides:
+This creates `warden-local/`. If you have one from the walkthrough above, move it away or
+delete it first. The policy it writes, `warden-local/policy.cedar`, decides:
 
 | Call | Decision |
 |---|---|
@@ -232,26 +226,42 @@ The policy decides:
 
 `broker.json` names where the token comes from. It never holds the token.
 
-**4. Review and pin the tools.** Listing them needs no real token. `--details` prints each
-full definition. To pin only some of them, name them with `--tool`:
+**4. Review and pin the tools,** and add an approver. Listing the tools needs no real token.
+`--details` prints each full definition:
 
 ```sh
-export WARDEN_SECRET_GITHUB=unused
-go run ./cmd/warden pin --config warden-github/warden.json --details
-go run ./cmd/warden pin --config warden-github/warden.json \
-  --tool github/list_issues,github/issue_read,github/add_issue_comment,github/issue_write --write
+WARDEN_SECRET_GITHUB=unused go run ./cmd/warden pin --details
+WARDEN_SECRET_GITHUB=unused go run ./cmd/warden pin --write
+go run ./cmd/warden add-approver --id bob@tenant-a --out warden-local/bob.key
 ```
 
-**5. Start Warden** after adding an approver as above. In zsh, this asks for the token
-without showing it or saving it in your history:
+To pin only some tools, name them: `--tool github/list_issues,github/issue_read`.
+
+**5. Start Warden.** This asks for the token without showing it or saving it in your
+history:
 
 ```sh
-(read -rs "WARDEN_SECRET_GITHUB?GitHub token: " && export WARDEN_SECRET_GITHUB &&
-  go run ./cmd/warden serve --config warden-github/warden.json)
+(printf 'GitHub token: '; read -rs WARDEN_SECRET_GITHUB; echo; export WARDEN_SECRET_GITHUB
+ go run ./cmd/warden serve)
 ```
 
-Then issue a task credential and call the tools as the agent, as in
-[Run Warden locally](#run-warden-locally), and answer held calls in the
+**6. Read the issues as the agent,** in another terminal, with your repository's names:
+
+```sh
+go run ./cmd/warden issue-task --agent triage-agent --principal alice@tenant-a \
+  --task triage-1 --out warden-local/agent           # valid for 15 minutes
+go run ./cmd/warden call --tool github.list_issues --args '{"owner":"OWNER","repo":"NAME"}'
+```
+
+**7. Check the evidence.** Stop Warden with Ctrl+C, then:
+
+```sh
+go run ./cmd/warden export --out warden-local/receipts.jsonl   # prints the verify command
+```
+
+Run the command it prints. It should print `VERIFIED`.
+
+From here, try a comment (`github.add_issue_comment`) and answer it in the
 [console](#watch-it-in-a-browser). Comments appear under the account that owns the token.
 To put a real agent on it, and an issue that tries to take the agent over, see
 [A real agent on a real repository](github-run.md).
@@ -273,3 +283,32 @@ WARDEN_LIVE_GITHUB_SERVER=/full/path/to/github-mcp-server go test -v -run TestLi
 
 With `WARDEN_LIVE_GITHUB_REPO=owner/name` and `WARDEN_SECRET_GITHUB` set too, it also lists
 that repository's issues through Warden. It changes nothing on GitHub.
+
+## Start from nothing
+
+For your own tools, `--template empty` writes a deployment with no tool servers and a
+policy that denies everything:
+
+```sh
+go run ./cmd/warden init --template empty --dir my-warden
+```
+
+Then, in `my-warden/`:
+
+1. Add your server to `servers` in `warden.json`, with either the `command` that runs it or
+   the `url` it answers on, and give people roles:
+
+   ```json
+   "roles": { "alice@tenant-a": ["staff"] },
+   "servers": [ { "name": "notes", "command": ["/full/path/to/notes-server"] } ]
+   ```
+
+2. If it needs a credential, say in `broker.json` which one and how it is passed.
+   [The GitHub example's](../examples/github/broker.json) passes one in an environment
+   variable. The value itself comes from Warden's environment, never from this file.
+3. Write your rules in `policy.cedar`, and delete the rule that denies everything. Until
+   you do, it overrides them.
+4. Review and pin the tools, and go on as above, with `--config my-warden/warden.json`.
+
+Every template writes a `.gitignore` that keeps private keys, secrets and receipts out of
+git.

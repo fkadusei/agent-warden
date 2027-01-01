@@ -17,14 +17,13 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/fkadusei/agent-warden/examples/github"
 	"github.com/fkadusei/agent-warden/internal/config"
 )
 
 // GitHub's MCP server as tested here: its real tool definitions, recorded from v2.4.2.
 const (
-	githubExample     = "../../examples/github"
-	githubDefinitions = githubExample + "/testdata/github-mcp-server-v2.4.2.json"
-	githubTools       = "list_issues,issue_read,add_issue_comment,issue_write"
+	githubDefinitions = "../../examples/github/testdata/github-mcp-server-v2.4.2.json"
 	fakeGitHubArg     = "fake-github-mcp-server"
 	fakeGitHubToken   = "not-a-real-token"
 )
@@ -105,44 +104,14 @@ func lines(t *testing.T, path string) []string {
 	return strings.Split(strings.TrimSpace(string(data)), "\n")
 }
 
-// githubWarden sets Warden up from examples/github, as docs/usage.md describes, with
-// command as GitHub's server, and returns the config file.
-func githubWarden(t *testing.T, owner, repo, token string, command []string) string {
+// githubWarden sets Warden up with `warden init --template github`, pins every tool, issues
+// a credential to the agent, and returns the config file.
+func githubWarden(t *testing.T, repo, token, program string) string {
 	t.Helper()
 	t.Setenv("WARDEN_SECRET_GITHUB", token)
 	dir := filepath.Join(t.TempDir(), "w")
 	cfgPath := filepath.Join(dir, "warden.json")
-	runOK(t, "", "init", "--dir", dir)
-
-	read := func(path string) []byte {
-		data, err := os.ReadFile(path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return data
-	}
-	write := func(name string, data []byte) {
-		if err := os.WriteFile(filepath.Join(dir, name), data, 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	write("broker.json", read(githubExample+"/broker.json"))
-	write("policy.cedar", []byte(strings.NewReplacer("YOUR-NAME", owner, "YOUR-TEST-REPO", repo).
-		Replace(string(read(githubExample+"/policy.cedar")))))
-	var cfg map[string]any
-	if err := json.Unmarshal(read(cfgPath), &cfg); err != nil {
-		t.Fatal(err)
-	}
-	delete(cfg, "tool_taint")
-	cfg["roles"] = map[string]any{"alice@tenant-a": []string{"triage"}}
-	cfg["taint"] = map[string]any{"github": "external"}
-	cfg["servers"] = []any{map[string]any{"name": "github", "command": command}}
-	data, err := json.Marshal(cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	write("warden.json", data)
-
+	runOK(t, "", "init", "--template", "github", "--dir", dir, "--repo", repo, "--github-server", program)
 	runOK(t, "", "pin", "--config", cfgPath, "--write")
 	runOK(t, "", "issue-task", "--config", cfgPath, "--agent", "triage-agent", "--principal", "alice@tenant-a", "--task", "t1", "--out", filepath.Join(dir, "agent"))
 	return cfgPath
@@ -203,7 +172,14 @@ func startFakeGitHub(t *testing.T) (state, cfgPath string) {
 	if err := os.WriteFile(filepath.Join(state, "tools.json"), data, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	return state, githubWarden(t, "octo", "sandbox", fakeGitHubToken, []string{self, fakeGitHubArg, state})
+	// The template fixes the server's arguments, so the program is a script that ignores
+	// them. exec keeps the process ID that the restart test stops.
+	program := filepath.Join(state, "github-mcp-server")
+	script := "#!/bin/sh\nexec " + shellQuote(self) + " " + fakeGitHubArg + " " + shellQuote(state) + "\n"
+	if err := os.WriteFile(program, []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	return state, githubWarden(t, "octo/sandbox", fakeGitHubToken, program)
 }
 
 func expect(t *testing.T, out, want string) {
@@ -342,30 +318,31 @@ func TestLiveGitHub(t *testing.T) {
 	if server == "" {
 		t.Skip("WARDEN_LIVE_GITHUB_SERVER is not set")
 	}
-	command := []string{server, "stdio", "--toolsets", "", "--tools", githubTools}
 	if path := os.Getenv("WARDEN_LIVE_GITHUB_RECORD"); path != "" {
-		recordTools(t, command, path)
+		recordTools(t, github.Command(server), path)
 	}
-	owner, repo, hasRepo := strings.Cut(os.Getenv("WARDEN_LIVE_GITHUB_REPO"), "/")
+	repo := os.Getenv("WARDEN_LIVE_GITHUB_REPO")
 	token := os.Getenv("WARDEN_SECRET_GITHUB")
-	if !hasRepo {
-		owner, repo, token = "octo", "sandbox", "unused"
+	live := repo != ""
+	if !live {
+		repo, token = "octo/sandbox", "unused"
 	} else if token == "" {
 		t.Fatal("WARDEN_SECRET_GITHUB is not set")
 	}
-	cfgPath := githubWarden(t, owner, repo, token, command)
+	cfgPath := githubWarden(t, repo, token, server)
 	got := pinsIn(t, filepath.Dir(cfgPath))
 	for id, want := range githubPins {
 		if got[id] != want {
 			t.Errorf("%s differs from the recorded definition", id)
 		}
 	}
-	if !hasRepo {
+	if !live {
 		return
 	}
 	call, stop := serveGitHub(t, cfgPath)
 	defer stop()
-	args := fmt.Sprintf(`{"owner":%q,"repo":%q,"perPage":1}`, owner, repo)
+	owner, name, _ := strings.Cut(repo, "/")
+	args := fmt.Sprintf(`{"owner":%q,"repo":%q,"perPage":1}`, owner, name)
 	if out := call("list_issues", args); !strings.Contains(out, `"issues"`) {
 		t.Errorf("listing issues failed (%d bytes of output)", len(out))
 	}

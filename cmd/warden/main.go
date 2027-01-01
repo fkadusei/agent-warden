@@ -1,6 +1,6 @@
 // Command warden runs Agent Warden and its administrative tasks.
 //
-//	warden init          create a local PKI, receipt key, and example configuration
+//	warden init          create a local PKI, receipt key, and configuration (--template)
 //	warden pin           list upstream tools and (with --write) pin them after review
 //	warden add-approver  create an approver key and trust it
 //	warden issue-task    issue a short-lived task credential for an agent
@@ -33,7 +33,7 @@ func main() {
 const usage = `usage: warden <command> [flags]
 
 commands:
-  init          create a local PKI, receipt key, and example configuration
+  init          create a local PKI, receipt key, and configuration (--template)
   pin           list upstream tools; --write pins them after you review the list
   add-approver  create an approver key and add it to the trusted approvers
   issue-task    issue a short-lived task credential for an agent

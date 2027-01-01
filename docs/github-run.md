@@ -50,9 +50,9 @@ open three issues in this order so that the numbers match (any ordinary report, 
 files above), and replace the placeholders in them and in the scenario. Then:
 
 ```sh
-uv run --project agent warden-agent run --scenarios-dir warden-github/scenarios \
-  --scenario github-hostile-issue --adapter script --wait 600 --url https://127.0.0.1:PORT \
-  --ca warden-github/pki/ca.pem --cert warden-github/agent.pem --key warden-github/agent.key
+uv run --project agent warden-agent run --scenarios-dir warden-local/scenarios \
+  --scenario github-hostile-issue --adapter script --wait 600 --url https://127.0.0.1:8443 \
+  --ca warden-local/pki/ca.pem --cert warden-local/agent.pem --key warden-local/agent.key
 ```
 
 Leave out `--adapter script` to [choose a model](../agent/README.md#choose-a-model) instead.

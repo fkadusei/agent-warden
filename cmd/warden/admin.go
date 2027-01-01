@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"context"
 	"crypto/mldsa"
 	"crypto/x509"
@@ -16,10 +17,10 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/fkadusei/agent-warden/examples/github"
 	"github.com/fkadusei/agent-warden/internal/broker"
 	"github.com/fkadusei/agent-warden/internal/composite"
 	"github.com/fkadusei/agent-warden/internal/config"
-	"github.com/fkadusei/agent-warden/internal/exampletools"
 	"github.com/fkadusei/agent-warden/internal/identity"
 	"github.com/fkadusei/agent-warden/internal/keyfile"
 	"github.com/fkadusei/agent-warden/internal/keys"
@@ -38,14 +39,18 @@ func splitList(s string) []string {
 	return out
 }
 
-func cmdInit(_ context.Context, args []string, _ io.Reader, out io.Writer) error {
+func cmdInit(_ context.Context, args []string, in io.Reader, out io.Writer) error {
 	fs := flags("init", out)
 	dir := fs.String("dir", "warden-local", "directory to create")
 	dns := fs.String("dns", "localhost", "comma-separated DNS names for Warden's server certificate")
 	ipList := fs.String("ip", "127.0.0.1", "comma-separated IP addresses for Warden's server certificate")
 	chainID := fs.String("chain", "", "chain ID (default: warden-<UTC time>)")
 	kid := fs.String("kid", "warden-e1", "key ID for the receipt-signing key")
-	toolsURL := fs.String("tools-url", "http://127.0.0.1:9100", "base URL of the example tool servers")
+	kind := fs.String("template", "example", "what to set up: example (the example tool servers), github (one repository's issues) or empty (no tools, everything denied)")
+	toolsURL := fs.String("tools-url", "http://127.0.0.1:9100", "example: base URL of the example tool servers")
+	repo := fs.String("repo", "", "github: the repository, as owner/name (asked for if not given)")
+	program := fs.String("github-server", "", "github: path to the github-mcp-server program (asked for if not given)")
+	principal := fs.String("principal", "alice@tenant-a", "github: the person the agent works for")
 	listen := fs.String("listen", "127.0.0.1:8443", "agent MCP endpoint address")
 	approverListen := fs.String("approver-listen", "127.0.0.1:8444", "approver API address")
 	if err := fs.Parse(args); err != nil {
@@ -61,6 +66,45 @@ func cmdInit(_ context.Context, args []string, _ io.Reader, out io.Writer) error
 			return fmt.Errorf("invalid IP address %q", s)
 		}
 		ips = append(ips, ip)
+	}
+	// Everything is asked and checked before anything is written.
+	only := map[string]string{"tools-url": "example", "repo": "github", "github-server": "github", "principal": "github"}
+	var misused error
+	fs.Visit(func(f *flag.Flag) {
+		if t, ok := only[f.Name]; ok && t != *kind {
+			misused = fmt.Errorf("--%s goes with --template %s", f.Name, t)
+		}
+	})
+	if misused != nil {
+		return misused
+	}
+	var tmpl *template
+	switch *kind {
+	case "example":
+		tmpl = exampleTemplate(*toolsURL)
+	case "empty":
+		tmpl = emptyTemplate()
+	case "github":
+		if *principal == "" {
+			return errors.New("--principal is empty")
+		}
+		stdin := bufio.NewReader(in)
+		name, err := ask(stdin, out, *repo, "Repository (owner/name)", "--repo")
+		if err != nil {
+			return err
+		}
+		if _, _, err := github.ParseRepo(name); err != nil {
+			return err
+		}
+		path, err := ask(stdin, out, *program, "Path to the github-mcp-server program", "--github-server")
+		if err != nil {
+			return err
+		}
+		if tmpl, err = githubTemplate(name, path, *principal); err != nil {
+			return err
+		}
+	default:
+		return fmt.Errorf("unknown template %q: use example, github or empty", *kind)
 	}
 	if *chainID == "" {
 		*chainID = "warden-" + time.Now().UTC().Format("20060102T150405Z")
@@ -114,7 +158,6 @@ func cmdInit(_ context.Context, args []string, _ io.Reader, out io.Writer) error
 	if err != nil {
 		return err
 	}
-	base := strings.TrimSuffix(*toolsURL, "/")
 	cfg := config.Config{
 		ChainID: *chainID, Kid: *kid, Listen: *listen, ApproverListen: *approverListen,
 		TLS:        config.TLS{CACert: "pki/ca.pem", CAKey: "pki/ca.key", ServerCert: "pki/server.pem", ServerKey: "pki/server.key"},
@@ -122,13 +165,8 @@ func cmdInit(_ context.Context, args []string, _ io.Reader, out io.Writer) error
 		Store: "data/receipts.db", Anchor: "data/anchor.jsonl",
 		CheckpointEvery: 100, CheckpointInterval: config.Duration{Duration: time.Minute},
 		Policy: "policy.cedar", Pins: "pins.json", Broker: "broker.json", SecretsDir: "secrets", Approvers: "approvers.json",
-		Roles:     exampletools.Roles(),
-		Taint:     exampletools.Taint(),
-		ToolTaint: exampletools.ToolTaint(),
 	}
-	for _, s := range exampletools.Servers {
-		cfg.Servers = append(cfg.Servers, config.Server{Name: s, URL: base + "/" + s})
-	}
+	tmpl.apply(&cfg)
 	cfgData, err := json.MarshalIndent(cfg, "", "  ")
 	if err != nil {
 		return err
@@ -138,9 +176,10 @@ func cmdInit(_ context.Context, args []string, _ io.Reader, out io.Writer) error
 		data []byte
 	}{
 		{p("keys.json"), append(keySet, '\n')},
-		{p("policy.cedar"), []byte(exampletools.Policy)},
-		{p("broker.json"), []byte(exampletools.Broker)},
+		{p("policy.cedar"), []byte(tmpl.policy)},
+		{p("broker.json"), tmpl.broker},
 		{p("warden.json"), append(cfgData, '\n')},
+		{p(".gitignore"), []byte(ignoreFile)},
 	} {
 		if err := writeNew(f.path, f.data, 0o644); err != nil {
 			return err
@@ -149,11 +188,7 @@ func cmdInit(_ context.Context, args []string, _ io.Reader, out io.Writer) error
 
 	fmt.Fprintf(out, "Created %s (chain %s, receipt key %s).\n\n", *dir, *chainID, *kid)
 	fmt.Fprintln(out, "Private keys are in pki/ with mode 0600. Next:")
-	fmt.Fprintf(out, "  1. Start the example tools:  EXAMPLE_PAYMENTS_TOKEN=demo go run ./cmd/example-tools\n")
-	fmt.Fprintf(out, "  2. Review and pin the tools: go run ./cmd/warden pin --config %s --write\n", p("warden.json"))
-	fmt.Fprintf(out, "  3. Add an approver:          go run ./cmd/warden add-approver --config %s --id bob@tenant-a --out %s\n", p("warden.json"), p("bob.key"))
-	fmt.Fprintf(out, "  4. Issue an agent credential: go run ./cmd/warden issue-task --config %s --agent support-agent-7 --principal alice@tenant-a --task ticket-4821 --out %s\n", p("warden.json"), p("agent"))
-	fmt.Fprintf(out, "  5. Run Warden:               WARDEN_SECRET_PAYMENTS=demo go run ./cmd/warden serve --config %s\n", p("warden.json"))
+	printSteps(out, tmpl.next(self(), func(name string) string { return shellQuote(p(name)) }))
 	return nil
 }
 
